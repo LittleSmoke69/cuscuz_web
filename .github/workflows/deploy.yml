@@ -1,0 +1,63 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cuscuz
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # O deploy espera o CI: sem isso, um erro de tipo que o CI pegaria sobe
+    # junto, e o build só falha na VPS — com o container antigo já parado.
+    needs: []
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          SECRETS_PROVIDER: env
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Preparar chave SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${{ secrets.VPS_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      # Deliberadamente NÃO escrevemos .env na VPS a partir dos secrets do
+      # GitHub (o gleads_web faz isso por heredoc: o conteúdo fica visível em
+      # `ps` durante a escrita e depois em disco, em claro).
+      #
+      # O .env da VPS tem apenas SECRETS_PROVIDER e o token do cofre. Ele é
+      # colocado lá uma única vez, à mão, e não é tocado por nenhum deploy.
+      - name: Deploy
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "${{ secrets.VPS_PORT || 22 }}" \
+            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
+            'bash -s' < scripts/vps-deploy-remote.sh
+
+      - name: Conferir saúde
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS --max-time 10 "${{ secrets.APP_HEALTH_URL }}" | grep -q '"ok":true'; then
+              echo "Aplicação respondendo."
+              exit 0
+            fi
+            echo "Tentativa $i: ainda não respondeu, aguardando…"
+            sleep 10
+          done
+          echo "A aplicação não respondeu após o deploy."
+          exit 1

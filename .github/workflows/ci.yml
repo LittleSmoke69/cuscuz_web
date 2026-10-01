@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Checagem obrigatória, e isso é uma correção de rumo deliberada.
+#
+# O zapturbomaxweb tem `typescript: { ignoreBuildErrors: true }` no
+# next.config.ts: uma rota com erro de tipo compila e vai para produção. Como o
+# Cuscuz vai escrever nos produtos e guardar as credenciais deles, aqui o build
+# quebra — e quebra no CI, antes do merge.
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Checagem de tipos
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+        env:
+          # Sem cofre no CI: o build não pode depender de segredo. Se esta
+          # etapa começar a falhar por falta de credencial, é sinal de que
+          # alguém criou um client fora do caminho preguiçoso.
+          SECRETS_PROVIDER: env
+          NEXT_TELEMETRY_DISABLED: '1'

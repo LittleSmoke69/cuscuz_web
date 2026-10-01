@@ -1,0 +1,38 @@
+# Um container, não dois.
+#
+# O zapturbomaxweb roda duas réplicas atrás do nginx, e é por isso que o rate
+# limit em memória dele já vale o dobro do configurado sem ninguém ter
+# percebido. O Cuscuz tem menos de dez usuários: réplica extra não compra
+# throughput e cobra corretude.
+#
+# Se um dia precisar de duas, o caminho já está pronto — rate limit em
+# Postgres, outbox com FOR UPDATE SKIP LOCKED, sessões no banco. Nada aqui
+# depende de estado em processo.
+
+services:
+  cuscuz_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cuscuz_app
+    restart: unless-stopped
+    # Só na loopback: quem publica é o nginx do host, com TLS.
+    ports:
+      - '127.0.0.1:3020:3000'
+    environment:
+      NODE_ENV: production
+      # O ÚNICO segredo que entra por aqui é o acesso ao cofre. Todo o resto
+      # (Supabase, JWT, KEK, credenciais dos produtos) é buscado no boot por
+      # instrumentation.ts e vive só em memória.
+      SECRETS_PROVIDER: ${SECRETS_PROVIDER:-doppler}
+      DOPPLER_TOKEN: ${DOPPLER_TOKEN:-}
+      VAULT_ADDR: ${VAULT_ADDR:-}
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      VAULT_SECRET_PATH: ${VAULT_SECRET_PATH:-}
+      AWS_SECRET_ID: ${AWS_SECRET_ID:-}
+      AWS_REGION: ${AWS_REGION:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'

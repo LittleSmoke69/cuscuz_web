@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+build/
+.DS_Store
+
+# Nada de segredo versionado. O zapturbomax tem .mcp.json e scripts/cron-jobs.sh
+# commitados com credenciais — é exatamente o que estas linhas existem para evitar.
+.env
+.env.*
+!.env.example
+.mcp.json
+*.pem
+*.key
+scripts/*secret*
+scripts/*.local.*
+
+npm-debug.log*
+yarn-error.log*
+.vercel
+next-env.d.ts
+*.tsbuildinfo

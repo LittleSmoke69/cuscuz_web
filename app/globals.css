@@ -1,0 +1,158 @@
+@import "tailwindcss";
+
+/* Dark mode via classe (.dark) ou data-theme — mesmo esquema dos outros três. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =========================================================================
+   CUSCUZ COM MARKETING — tokens de cor
+
+   O acento é o âmbar do milho, que é de onde vem o nome da agência. Escolhido
+   também por contraste de marca: ao lado do verde do ZapFlows e do emerald do
+   ZapTurboMax, um painel âmbar nunca é confundido com um dos produtos que ele
+   supervisiona — o que importa quando se tem quatro abas abertas e uma delas
+   escreve em produção.
+   ========================================================================= */
+
+:root {
+  --font-cz-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-cz-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+
+  /* Tema claro */
+  --background: #faf8f4;
+  --foreground: #16120a;
+  --card-bg: #ffffff;
+  --card-border: #e6ded0;
+  --input-bg: #ffffff;
+  --input-border: #c8bca7;
+  --muted: #554d3e;
+  --muted-foreground: #776e5e;
+  --surface-hover: #f3eee4;
+
+  /* Acento Cuscuz */
+  --cz-accent: #f0a500;
+  --cz-accent-hover: #d79200;
+  --cz-accent-light: #ffc233;
+  --cz-accent-dark: #a86f00;
+  --cz-accent-rgb: 240, 165, 0;
+  --cz-accent-bg: rgba(240, 165, 0, 0.12);
+  --cz-accent-bg-hover: rgba(240, 165, 0, 0.2);
+  --cz-accent-border: rgba(240, 165, 0, 0.35);
+  /* Âmbar escurecido para TEXTO sobre fundo claro: o acento puro sobre branco
+     fica em ~2:1 e não passa em contraste. */
+  --cz-accent-text: #8a5a00;
+  /* Cor do texto SOBRE o acento — quase preto, porque âmbar é claro demais
+     para carregar texto branco. */
+  --cz-on-accent: #1a1203;
+  --cz-gradient: linear-gradient(135deg, #e08700 0%, #ffc233 100%);
+
+  /* Semânticas de estado, usadas no painel de saúde e na DLQ */
+  --cz-ok: #15803d;
+  --cz-warn: #b45309;
+  --cz-danger: #b91c1c;
+
+  /* Shell do painel — claro */
+  --shell-sidebar: #ffffff;
+  --shell-sidebar-border: #eae2d4;
+  --shell-main: #faf8f4;
+  --shell-elevated: #ffffff;
+  --shell-elevated-border: #eae2d4;
+  --shell-kpi-label: #776e5e;
+  --shell-subtext: #554d3e;
+}
+
+.dark select,
+[data-theme="dark"] select {
+  color-scheme: dark;
+}
+
+.dark,
+[data-theme="dark"] {
+  --background: #12100c;
+  --foreground: #f5f1e8;
+  --card-bg: #1b1813;
+  --card-border: #2e2920;
+  --input-bg: #221e18;
+  --input-border: #3b3429;
+  --muted: #9c9284;
+  --muted-foreground: #7b7265;
+  --surface-hover: #262118;
+
+  --cz-accent: #f0a500;
+  --cz-accent-hover: #ffc233;
+  --cz-accent-light: #ffd166;
+  --cz-accent-dark: #c98a00;
+  --cz-accent-bg: rgba(240, 165, 0, 0.14);
+  --cz-accent-bg-hover: rgba(240, 165, 0, 0.24);
+  --cz-accent-border: rgba(240, 165, 0, 0.4);
+  /* No escuro o acento puro já passa em contraste, então texto usa ele mesmo. */
+  --cz-accent-text: #f0a500;
+  --cz-on-accent: #1a1203;
+
+  --cz-ok: #4ade80;
+  --cz-warn: #fbbf24;
+  --cz-danger: #f87171;
+
+  --shell-sidebar: #16130e;
+  --shell-sidebar-border: #2a251c;
+  --shell-main: #12100c;
+  --shell-elevated: #1b1813;
+  --shell-elevated-border: #2e2920;
+  --shell-kpi-label: #8d8475;
+  --shell-subtext: #a99f8e;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card-bg);
+  --color-card-border: var(--card-border);
+  --color-input-bg: var(--input-bg);
+  --color-input-border: var(--input-border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-surface-hover: var(--surface-hover);
+
+  --color-cz-accent: var(--cz-accent);
+  --color-cz-accent-hover: var(--cz-accent-hover);
+  --color-cz-accent-light: var(--cz-accent-light);
+  --color-cz-accent-dark: var(--cz-accent-dark);
+  --color-cz-accent-text: var(--cz-accent-text);
+  --color-cz-on-accent: var(--cz-on-accent);
+
+  --color-cz-ok: var(--cz-ok);
+  --color-cz-warn: var(--cz-warn);
+  --color-cz-danger: var(--cz-danger);
+
+  --color-shell-sidebar: var(--shell-sidebar);
+  --color-shell-main: var(--shell-main);
+  --color-shell-elevated: var(--shell-elevated);
+
+  --font-sans: var(--font-cz-sans);
+  --font-mono: var(--font-cz-mono);
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100vw;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-cz-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Respeita quem pediu menos animação no sistema. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
