@@ -160,7 +160,8 @@ CREATE TABLE IF NOT EXISTS cuscuz_ip_allowlist (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ip_allowlist_live
-  ON cuscuz_ip_allowlist (applies_to) WHERE expires_at IS NULL OR expires_at > now();
+  -- Sem predicado parcial: now() não é IMMUTABLE e o Postgres recusa o índice.
+  ON cuscuz_ip_allowlist (applies_to, expires_at);
 
 -- ---------- Rate limit (Postgres, sem Redis) ----------
 
