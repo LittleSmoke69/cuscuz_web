@@ -1,9 +1,10 @@
 /**
  * Carregamento de segredos a partir de um cofre externo.
  *
- * Portado do zapflows com uma diferença importante: aqui `env` NÃO é aceito em
- * produção. O Cuscuz guarda as credenciais dos três SaaS; um `.env` na VPS com
- * tudo dentro seria o arquivo mais valioso da máquina.
+ * Portado do zapflows. `env` é aceito em produção só quando declarado
+ * explicitamente, como solução provisória até o cofre externo entrar: o Cuscuz
+ * guarda as credenciais dos três SaaS, e um `.env` na VPS com tudo dentro é o
+ * arquivo mais valioso da máquina. O boot avisa no log enquanto for assim.
  *
  * O que fica no ambiente é só o endereço e o token do próprio cofre — um
  * segredo em vez de todos, e rotacionável sem tocar na aplicação.
@@ -91,11 +92,11 @@ function resolveProvider(): SecretsProvider {
   const raw = (process.env.SECRETS_PROVIDER ?? '').trim().toLowerCase();
 
   if (raw === 'env') {
-    // Diferença deliberada em relação ao zapflows: lá `env` é permitido em
-    // produção se declarado. Aqui não é, porque o conteúdo é de outra ordem.
+    // Provisório: permitido em produção enquanto o cofre externo não entra,
+    // mas nunca por omissão — só declarado — e sempre com aviso no log.
     if (process.env.NODE_ENV === 'production') {
-      throw new Error(
-        'SECRETS_PROVIDER=env é proibido em produção no Cuscuz: ele guarda as credenciais de todos os SaaS. Use doppler, vault ou aws.',
+      console.warn(
+        '[secrets] SECRETS_PROVIDER=env em produção: os segredos estão no ambiente do container. Migre para doppler, vault ou aws.',
       );
     }
     return 'env';

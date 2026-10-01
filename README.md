@@ -21,7 +21,7 @@ Mesma gramática dos outros três projetos, com três desvios deliberados:
 | | Cuscuz | Produtos |
 |---|---|---|
 | Erros de tipo na build | quebram | o ZTM tem `ignoreBuildErrors: true` |
-| Segredos | só no cofre externo; `env` proibido em produção | `.env` na VPS |
+| Segredos | cofre externo; `env` em produção só declarado e provisório | `.env` na VPS |
 | Sessão | 60 min deslizantes, teto de 12 h, revogável, TOTP obrigatório | JWT de 30 dias sem revogação |
 
 O motivo dos três é o mesmo: uma sessão aqui é, por transitividade, sessão nos
@@ -36,7 +36,8 @@ npm run dev
 ```
 
 Em desenvolvimento, `SECRETS_PROVIDER=env` lê os segredos do próprio `.env`.
-Em produção isso é **recusado** — ver `lib/config/secrets.ts`.
+Em produção só vale com `SECRETS_PROVIDER=env` declarado, como solução
+provisória até o cofre externo — o boot avisa no log. Ver `lib/config/secrets.ts`.
 
 Segredos necessários (no cofre, ou no `.env` em dev):
 
