@@ -1,54 +1,72 @@
 import { supabaseService } from '@/lib/supabase/service';
-import { getOptionalSecret, type SecretName } from '@/lib/config/secrets';
+import { getOptionalSecret } from '@/lib/config/secrets';
+import type { ConfigGateway } from '@/lib/webhooks/verify';
 
 /**
- * Gateways e suas URLs de webhook.
+ * Gateways e as URLs de webhook.
  *
- * UM endereço por gateway, não por produto. O token vem da configuração
- * (CAKTO_WEBHOOK_TOKEN / KIWIFY_WEBHOOK_TOKEN) e NÃO é gerado pelo painel: a
- * conta da Cakto é uma só, e cadastrar um endereço por produto lá seria
- * trabalho manual existindo só por causa da modelagem.
- *
- * Consequência da ordem de operações: autentica-se com o token do gateway
- * ANTES de saber a que produto o evento pertence, e o produto é descoberto
- * depois, pelo payload (lib/ingest/rotear-evento.ts). Isso mantém a regra que
- * importa — nunca parsear corpo não autenticado para decidir qual segredo usar.
+ * UM endereço por gateway e UM token para todos eles. Gateway novo é uma linha
+ * em `gateways` — sem segredo novo, sem deploy.
  */
 
-export interface Gateway {
+export interface Gateway extends ConfigGateway {
+  id: string;
+  name: string;
+}
+
+const COLUNAS =
+  'id, slug, name, auth_scheme, token_param, token_header, signature_param, signature_header';
+
+interface GatewayRow {
   id: string;
   slug: string;
   name: string;
-  authScheme: 'shared_token' | 'hmac_sha1_query';
+  auth_scheme: string;
+  token_param: string | null;
+  token_header: string | null;
+  signature_param: string | null;
+  signature_header: string | null;
 }
 
-const TOKEN_POR_GATEWAY: Record<string, SecretName> = {
-  cakto: 'CAKTO_WEBHOOK_TOKEN',
-  kiwify: 'KIWIFY_WEBHOOK_TOKEN',
-};
-
-export async function resolverGateway(slug: string): Promise<Gateway | null> {
-  const { data, error } = await supabaseService
-    .from('gateways')
-    .select('id, slug, name, auth_scheme')
-    .eq('slug', slug)
-    .maybeSingle();
-
-  if (error || !data) return null;
-  const g = data as { id: string; slug: string; name: string; auth_scheme: string };
+function paraGateway(g: GatewayRow): Gateway {
   return {
     id: g.id,
     slug: g.slug,
     name: g.name,
     authScheme: g.auth_scheme as Gateway['authScheme'],
+    tokenParam: g.token_param,
+    tokenHeader: g.token_header,
+    signatureParam: g.signature_param,
+    signatureHeader: g.signature_header,
   };
 }
 
-/** Token do gateway, da configuração. `null` quando não configurado. */
-export function lerTokenDoGateway(gatewaySlug: string): string | null {
-  const nome = TOKEN_POR_GATEWAY[gatewaySlug];
-  if (!nome) return null;
-  return getOptionalSecret(nome)?.trim() || null;
+export async function resolverGateway(slug: string): Promise<Gateway | null> {
+  const { data, error } = await supabaseService
+    .from('gateways')
+    .select(COLUNAS)
+    .eq('slug', slug)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return paraGateway(data as GatewayRow);
+}
+
+export async function listarGateways(): Promise<Gateway[]> {
+  const { data, error } = await supabaseService
+    .from('gateways')
+    .select(COLUNAS)
+    .eq('is_active', true)
+    .order('slug');
+
+  if (error || !data) return [];
+  return (data as GatewayRow[]).map(paraGateway);
+}
+
+/** O token compartilhado por todos os gateways. `null` quando não configurado. */
+export function lerTokenDeWebhook(): string | null {
+  return getOptionalSecret('WEBHOOK_TOKEN')?.trim() || null;
 }
 
 export function baseUrlDoApp(): string {
@@ -60,40 +78,40 @@ export interface UrlsDoGateway {
   nome: string;
   configurado: boolean;
   base_url: string;
-  /** Com o token. Só entregue a quem pode revelar credencial. */
   url_prod: string | null;
   url_teste: string | null;
-  /** Sempre entregue: serve para conferir o endereço sem expor o segredo. */
   url_mascarada: string;
   token_hint: string | null;
-  header_alternativo: string;
+  /** Como este gateway autentica, em linguagem de gente — para a tela explicar. */
+  como_autentica: string;
+  header_alternativo: string | null;
 }
 
-/**
- * Monta as URLs de um gateway.
- *
- * `revelarToken` decide se o valor sai em claro. A URL PRECISA conter o token
- * para ser colada no painel do gateway, então esconder por completo
- * inviabilizaria a tela — mas quem só acompanha os eventos não precisa dele.
- * É a diferença para o GET /api/admin/webhook do GLeads, que entrega o token a
- * qualquer papel admin, inclusive `dono_banca`.
- */
 export function montarUrlsDoGateway(gateway: Gateway, revelarToken: boolean): UrlsDoGateway {
-  const token = lerTokenDoGateway(gateway.slug);
+  const token = lerTokenDeWebhook();
   const base = `${baseUrlDoApp()}/api/webhooks/${gateway.slug}`;
   const hint = token ? `••••${token.slice(-4)}` : null;
+  const param = gateway.tokenParam ?? 'token';
+
+  const comUrl = (extra = '') =>
+    token ? `${base}?${param}=${encodeURIComponent(token)}${extra}` : null;
+
+  const assina = gateway.authScheme !== 'shared_token';
 
   return {
     slug: gateway.slug,
     nome: gateway.name,
     configurado: Boolean(token),
     base_url: base,
-    url_prod: token && revelarToken ? `${base}?token=${encodeURIComponent(token)}` : null,
+    url_prod: revelarToken ? comUrl() : null,
     // Mesmo endereço com mode=test: grava e normaliza igual, mas não entrega
-    // nada ao produto. Endereço separado só criaria outro segredo para cuidar.
-    url_teste: token && revelarToken ? `${base}?token=${encodeURIComponent(token)}&mode=test` : null,
-    url_mascarada: token ? `${base}?token=${hint}` : `${base}?token=(não configurado)`,
+    // nada ao produto.
+    url_teste: revelarToken ? comUrl('&mode=test') : null,
+    url_mascarada: token ? `${base}?${param}=${hint}` : `${base}?${param}=(não configurado)`,
     token_hint: hint,
-    header_alternativo: 'X-Webhook-Token',
+    como_autentica: assina
+      ? `assinatura ${gateway.authScheme.replace('hmac_', 'HMAC-').replace('_query', '').toUpperCase()} do corpo em ${gateway.signatureParam ? `?${gateway.signatureParam}=` : gateway.signatureHeader}, com o token como chave`
+      : 'token compartilhado na URL ou no header',
+    header_alternativo: gateway.tokenHeader,
   };
 }

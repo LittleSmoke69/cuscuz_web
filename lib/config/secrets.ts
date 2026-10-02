@@ -41,8 +41,16 @@ const OPTIONAL = [
   'CREDENTIALS_MASTER_KEY_PREV',
   'APP_URL',
   'CRON_SECRET',
-  'CAKTO_WEBHOOK_TOKEN',
-  'KIWIFY_WEBHOOK_TOKEN',
+  /*
+   * UM token para TODOS os gateways.
+   *
+   * Um segredo por gateway seria trabalho repetido a cada integração nova — e
+   * não compraria segurança: o produto de cada evento já é descoberto pelo
+   * payload, então quem tivesse qualquer um dos tokens poderia forjar evento
+   * para qualquer produto. O que protege contra corpo forjado é a assinatura
+   * HMAC, que continua sendo por gateway e amarrada ao conteúdo.
+   */
+  'WEBHOOK_TOKEN',
   'SMTP_HOST',
   'SMTP_PORT',
   'SMTP_USER',

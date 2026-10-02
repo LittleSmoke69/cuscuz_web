@@ -27,7 +27,8 @@ interface GatewayUrls {
   url_teste: string | null;
   url_mascarada: string;
   token_hint: string | null;
-  header_alternativo: string;
+  como_autentica: string;
+  header_alternativo: string | null;
   ultimo_evento_em?: string | null;
 }
 
@@ -165,11 +166,9 @@ export default function IntegracaoView() {
                 token {g.token_hint}
               </span>
             ) : (
-              <span className="text-xs text-cz-danger">
-                sem token — defina{' '}
-                {g.slug === 'cakto' ? 'CAKTO_WEBHOOK_TOKEN' : 'KIWIFY_WEBHOOK_TOKEN'}
-              </span>
+              <span className="text-xs text-cz-danger">sem token — defina WEBHOOK_TOKEN</span>
             )}
+            <span className="text-xs text-muted-foreground">{g.como_autentica}</span>
           </div>
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -239,8 +238,11 @@ export default function IntegracaoView() {
                     )}
                     {tipo === 'PROD' && (
                       <p className="text-xs text-muted-foreground">
-                        Um endereço para <strong>todos os SaaS</strong>. Alternativa ao token na
-                        URL: header <code>{g.header_alternativo}</code>.
+                        Um endereço para <strong>todos os SaaS</strong>, e o mesmo token de todos os
+                        gateways.
+                        {g.header_alternativo && (
+                          <> Alternativa ao token na URL: header <code>{g.header_alternativo}</code>.</>
+                        )}
                       </p>
                     )}
                   </div>

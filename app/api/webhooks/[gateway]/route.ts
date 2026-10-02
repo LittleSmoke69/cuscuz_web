@@ -1,6 +1,6 @@
 import { after, type NextRequest } from 'next/server';
-import { lerTokenDoGateway, resolverGateway, type Gateway } from '@/lib/gateways/registry';
-import { constantTimeEqual, verifyKiwifySignature } from '@/lib/webhooks/verify';
+import { lerTokenDeWebhook, resolverGateway, type Gateway } from '@/lib/gateways/registry';
+import { verificarWebhook } from '@/lib/webhooks/verify';
 import {
   gravarEventoBruto,
   headersParaAuditoria,
@@ -43,28 +43,28 @@ function json(status: number, corpo: unknown) {
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
+/**
+ * Autentica a chamada.
+ *
+ * O token é UM para todos os gateways; o que varia — onde ele vem, se há
+ * assinatura, qual algoritmo — é configuração do gateway, lida do banco. Por
+ * isso entrar com um gateway novo não passa por aqui.
+ */
 function autenticar(
   gateway: Gateway,
   rawBody: string,
   sp: URLSearchParams,
   headers: Headers,
 ): { ok: true } | { ok: false; status: number; erro: string } {
-  const token = lerTokenDoGateway(gateway.slug);
+  const token = lerTokenDeWebhook();
   if (!token) {
     // 503: configuração faltando, não credencial errada. A distinção importa
     // para o alerta — e fail-closed, como nos três produtos.
-    return { ok: false, status: 503, erro: 'Webhook sem token configurado' };
+    return { ok: false, status: 503, erro: 'WEBHOOK_TOKEN não configurado' };
   }
 
-  if (gateway.authScheme === 'hmac_sha1_query') {
-    const assinatura = sp.get('signature') || '';
-    if (assinatura && verifyKiwifySignature(rawBody, assinatura, token)) return { ok: true };
-  }
-
-  const fornecido =
-    sp.get('token') || headers.get('x-webhook-token') || headers.get('X-Webhook-Token') || '';
-  if (fornecido && constantTimeEqual(fornecido.trim(), token)) return { ok: true };
-
+  const v = verificarWebhook({ gateway, token, rawBody, query: sp, headers });
+  if (v.ok) return { ok: true };
   return { ok: false, status: 401, erro: 'Unauthorized' };
 }
 

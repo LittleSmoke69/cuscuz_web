@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { handleAuthError, requireCapability } from '@/lib/middleware/auth';
 import { hasCapability } from '@/lib/auth/capabilities';
 import { supabaseService } from '@/lib/supabase/service';
-import { montarUrlsDoGateway, resolverGateway } from '@/lib/gateways/registry';
+import { listarGateways, montarUrlsDoGateway } from '@/lib/gateways/registry';
 import { ok } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -12,8 +12,8 @@ export const runtime = 'nodejs';
  *
  * Tudo de uma tela: endereços de webhook, contadores e os últimos eventos.
  *
- * As URLs já EXISTEM — o token vem da configuração, não é gerado aqui. O
- * painel só as exibe para copiar.
+ * As URLs já EXISTEM — o token vem da configuração, não é gerado aqui, e é UM
+ * para todos os gateways. O painel só as exibe para copiar.
  *
  * O token em claro só sai para quem tem `credential.write` (hoje, `owner`).
  * Os demais recebem a URL mascarada, que basta para conferir o endereço e
@@ -27,12 +27,9 @@ export async function GET(req: NextRequest) {
     const ctx = await requireCapability(req, 'billing.read');
     const podeRevelar = hasCapability(ctx.role, 'credential.write');
 
-    const gateways = await Promise.all(
-      ['cakto', 'kiwify'].map(async (slug) => {
-        const g = await resolverGateway(slug);
-        return g ? montarUrlsDoGateway(g, podeRevelar) : null;
-      }),
-    );
+    // Lista do BANCO, não uma lista fixa: gateway novo é um INSERT e tem que
+    // aparecer aqui sem deploy.
+    const gateways = (await listarGateways()).map((g) => montarUrlsDoGateway(g, podeRevelar));
 
     const sp = req.nextUrl.searchParams;
     const limite = Math.min(Math.max(parseInt(sp.get('limit') || '50', 10) || 50, 1), 200);
@@ -82,7 +79,7 @@ export async function GET(req: NextRequest) {
 
     return ok({
       pode_revelar_token: podeRevelar,
-      gateways: gateways.filter(Boolean),
+      gateways,
       produtos: produtos ?? [],
       stats: {
         total,

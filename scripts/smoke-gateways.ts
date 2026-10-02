@@ -16,7 +16,7 @@ import {
   extractOrderId,
   extractRefId,
 } from '../lib/gateways/cakto/extract';
-import { constantTimeEqual, verifyKiwifySignature } from '../lib/webhooks/verify';
+import { constantTimeEqual, verifyKiwifySignature, verificarWebhook, type ConfigGateway } from '../lib/webhooks/verify';
 import { normalizarCorpo } from '../lib/ingest/store-raw-event';
 import { createHmac } from 'node:crypto';
 
@@ -117,6 +117,98 @@ check('HMAC Kiwify: assinatura vazia falha', !verifyKiwifySignature(corpo, '', t
 check('Comparação constante: iguais', constantTimeEqual('abc', 'abc'));
 check('Comparação constante: diferentes', !constantTimeEqual('abc', 'abd'));
 check('Comparação constante: tamanhos diferentes não estouram', !constantTimeEqual('a', 'aaaaaaaa'));
+
+// ─── Verificação dirigida por dados: um token, vários gateways ──────────────
+//
+// O token é UM só. O que varia por gateway é onde ele vem e se há assinatura —
+// e isso é configuração, não código. É o que faz "entrar com mais um gateway"
+// ser um INSERT.
+
+const TOKEN = 'token-unico-de-todos-os-gateways';
+
+const gwCakto: ConfigGateway = {
+  slug: 'cakto', authScheme: 'shared_token',
+  tokenParam: 'token', tokenHeader: 'x-webhook-token',
+  signatureParam: null, signatureHeader: null,
+};
+const gwKiwify: ConfigGateway = {
+  slug: 'kiwify', authScheme: 'hmac_sha1',
+  tokenParam: 'token', tokenHeader: 'x-webhook-token',
+  signatureParam: 'signature', signatureHeader: null,
+};
+// Gateway inventado agora, SEM nenhuma linha de código nova.
+const hotmart: ConfigGateway = {
+  slug: 'hotmart', authScheme: 'shared_token',
+  tokenParam: null, tokenHeader: 'x-hotmart-hottok',
+  signatureParam: null, signatureHeader: null,
+};
+const sha256: ConfigGateway = {
+  slug: 'exemplo', authScheme: 'hmac_sha256',
+  tokenParam: null, tokenHeader: null,
+  signatureParam: null, signatureHeader: 'x-signature',
+};
+
+const vazio = new URLSearchParams();
+const semHeaders = new Headers();
+const corpoX = '{"event":"purchase_approved","data":{"id":"A1"}}';
+
+// Cakto: token na querystring
+check('Cakto: token na querystring passa',
+  verificarWebhook({ gateway: gwCakto, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ token: TOKEN }), headers: semHeaders }).ok);
+check('Cakto: token errado falha',
+  !verificarWebhook({ gateway: gwCakto, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ token: 'outro' }), headers: semHeaders }).ok);
+check('Cakto: sem token falha',
+  !verificarWebhook({ gateway: gwCakto, token: TOKEN, rawBody: corpoX,
+    query: vazio, headers: semHeaders }).ok);
+check('Cakto: token no header também passa',
+  verificarWebhook({ gateway: gwCakto, token: TOKEN, rawBody: corpoX,
+    query: vazio, headers: new Headers({ 'x-webhook-token': TOKEN }) }).ok);
+
+// Kiwify: assinatura do corpo
+const assinaturaOk = createHmac('sha1', TOKEN).update(corpoX, 'utf8').digest('hex');
+check('Kiwify: assinatura correta passa',
+  verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ signature: assinaturaOk }), headers: semHeaders }).ok);
+check('Kiwify: assinatura identificada como via assinatura',
+  (verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ signature: assinaturaOk }), headers: semHeaders }) as { via?: string }).via === 'assinatura');
+check('Kiwify: corpo adulterado falha mesmo com assinatura válida do original',
+  !verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX + ' ',
+    query: new URLSearchParams({ signature: assinaturaOk }), headers: semHeaders }).ok);
+
+// ★ O ponto mais importante do token compartilhado: assinatura ERRADA não pode
+//   cair no token. Se caísse, bastaria mandar uma assinatura qualquer para
+//   voltar ao esquema mais fraco.
+check('Kiwify: assinatura ERRADA não cai de volta no token',
+  !verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ signature: 'ff00', token: TOKEN }), headers: semHeaders }).ok);
+check('Kiwify: sem assinatura, token ainda vale (fluxo de teste manual)',
+  verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ token: TOKEN }), headers: semHeaders }).ok);
+
+// Gateway novo, só configuração
+check('Hotmart (gateway novo, zero código): header próprio passa',
+  verificarWebhook({ gateway: hotmart, token: TOKEN, rawBody: corpoX,
+    query: vazio, headers: new Headers({ 'x-hotmart-hottok': TOKEN }) }).ok);
+check('Hotmart: token na querystring NÃO passa, porque ele não usa querystring',
+  !verificarWebhook({ gateway: hotmart, token: TOKEN, rawBody: corpoX,
+    query: new URLSearchParams({ token: TOKEN }), headers: semHeaders }).ok);
+
+const sig256 = createHmac('sha256', TOKEN).update(corpoX, 'utf8').digest('hex');
+check('HMAC-SHA256 em header (gateway novo): passa',
+  verificarWebhook({ gateway: sha256, token: TOKEN, rawBody: corpoX,
+    query: vazio, headers: new Headers({ 'x-signature': sig256 }) }).ok);
+check('HMAC-SHA256: assinatura de SHA-1 não passa',
+  !verificarWebhook({ gateway: sha256, token: TOKEN, rawBody: corpoX,
+    query: vazio, headers: new Headers({ 'x-signature': assinaturaOk }) }).ok);
+
+// O MESMO token serve a todos — que é o pedido
+check('o mesmo token autentica Cakto, Kiwify e Hotmart',
+  verificarWebhook({ gateway: gwCakto, token: TOKEN, rawBody: corpoX, query: new URLSearchParams({ token: TOKEN }), headers: semHeaders }).ok &&
+  verificarWebhook({ gateway: gwKiwify, token: TOKEN, rawBody: corpoX, query: new URLSearchParams({ signature: assinaturaOk }), headers: semHeaders }).ok &&
+  verificarWebhook({ gateway: hotmart, token: TOKEN, rawBody: corpoX, query: vazio, headers: new Headers({ 'x-hotmart-hottok': TOKEN }) }).ok);
 
 console.log(falhas === 0 ? '\nTodos passaram.' : `\n${falhas} FALHA(S).`);
 process.exit(falhas === 0 ? 0 : 1);
