@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { shellInput, shellLabel, shellPrimaryButton } from '@/lib/shellStyles';
 
@@ -29,6 +29,35 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get('next') || '/painel';
+  /** Vem do AppShell quando o servidor recusou a sessão. */
+  const motivo = params.get('motivo');
+
+  /**
+   * Quem já está autenticado vai para o painel — mas só depois de o SERVIDOR
+   * confirmar a sessão.
+   *
+   * Esta checagem substitui um redirecionamento que ficava no middleware e
+   * olhava apenas se o cookie existia. Como o Edge não consegue verificar o
+   * cookie, ele acabava mandando para o painel gente com sessão inválida, que
+   * era devolvida para cá e mandada de volta — laço sem saída, preso em
+   * "Carregando…". Aqui a decisão é tomada sobre uma resposta de verdade: se
+   * a sessão não presta, a pessoa simplesmente vê o formulário.
+   */
+  useEffect(() => {
+    let cancelado = false;
+    fetch('/api/auth/me')
+      .then((r) => r.json())
+      .then((json: { ok: boolean; data?: { mfa_satisfied?: boolean } }) => {
+        if (cancelado) return;
+        if (json.ok && json.data?.mfa_satisfied) router.replace(next);
+      })
+      .catch(() => {
+        /* sem sessão utilizável: fica no formulário, que é o certo */
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [router, next]);
 
   const [step, setStep] = useState<Step>('senha');
   const [email, setEmail] = useState('');
@@ -116,6 +145,14 @@ function LoginForm() {
           {step === 'senha' && (
             <form onSubmit={enviarSenha} className="space-y-4">
               <h1 className="text-lg font-semibold">Entrar</h1>
+
+              {/* Diz por que a pessoa voltou para cá, em vez de só reaparecer
+                  em branco como se nada tivesse acontecido. */}
+              {motivo && !erro && (
+                <p className="rounded-lg border border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)] px-3 py-2 text-sm text-cz-accent-text dark:text-cz-accent">
+                  {motivo}
+                </p>
+              )}
 
               <div>
                 <label htmlFor="email" className={shellLabel}>

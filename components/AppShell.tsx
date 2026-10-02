@@ -52,6 +52,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [dark, setDark] = useState(false);
+  const [falhaDeRede, setFalhaDeRede] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains('dark'));
@@ -60,27 +62,47 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelado = false;
 
-    fetch('/api/auth/me')
-      .then((r) => r.json())
-      .then((json: { ok: boolean; data?: Me }) => {
+    /**
+     * Sessão que o servidor recusou: limpa o cookie ANTES de sair.
+     *
+     * Sem isso o cookie ruim sobrevive, a próxima visita ao painel toma outro
+     * 401 e a pessoa fica rodando entre /painel e /login sem nunca alcançar o
+     * formulário. O motivo viaja na URL para a tela de login poder dizer o que
+     * aconteceu em vez de só reaparecer em branco.
+     */
+    async function encerrarSessaoRecusada(motivo: string) {
+      await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      if (cancelado) return;
+      router.replace(`/login?motivo=${encodeURIComponent(motivo)}`);
+    }
+
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/me');
+        const json = (await res.json()) as { ok: boolean; data?: Me; error?: string };
         if (cancelado) return;
+
         // O middleware só olha se o cookie existe. A verificação de verdade é
         // esta resposta — e é ela que manda de volta ao login quando a sessão
         // foi revogada em outro aparelho.
         if (!json.ok || !json.data) {
-          router.replace('/login');
+          await encerrarSessaoRecusada(json.error || 'Sua sessão expirou');
           return;
         }
         setMe(json.data);
-      })
-      .catch(() => {
-        if (!cancelado) router.replace('/login');
-      });
+      } catch {
+        // Falha de rede é diferente de sessão recusada: aqui o servidor não
+        // respondeu, então derrubar a sessão por causa de uma oscilação seria
+        // deslogar quem não fez nada de errado. Mostra o erro e oferece tentar
+        // de novo.
+        if (!cancelado) setFalhaDeRede(true);
+      }
+    })();
 
     return () => {
       cancelado = true;
     };
-  }, [router]);
+  }, [router, tentativa]);
 
   function toggleTheme() {
     const next = !dark;
@@ -96,6 +118,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   async function sair() {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     router.replace('/login');
+  }
+
+  if (falhaDeRede) {
+    return (
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <div className="max-w-sm rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-6 text-center">
+          <p className="text-sm font-semibold">Não foi possível falar com o servidor</p>
+          <p className="mt-2 text-sm text-muted">
+            A sessão não foi encerrada. Pode ser instabilidade de rede ou o banco fora do ar.
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFalhaDeRede(false);
+                setTentativa((n) => n + 1);
+              }}
+              className="rounded-lg bg-[image:var(--cz-gradient)] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-cz-on-accent"
+            >
+              Tentar de novo
+            </button>
+            <button type="button" onClick={sair} className="rounded-lg border border-[var(--card-border)] px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted">
+              Sair
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!me) {
