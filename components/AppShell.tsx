@@ -46,7 +46,7 @@ const NAV: {
   { href: '/painel/matriz', label: 'Matriz de SaaS', icon: Grid3x3, cap: 'product.read', pronto: true, fase: 1 },
   { href: '/painel/integracao', label: 'Integração', icon: Webhook, cap: 'billing.read', pronto: true, fase: 2 },
   { href: '/painel/clientes', label: 'Clientes', icon: Users, cap: 'customer.read', pronto: true, fase: 1 },
-  { href: '/painel/billing', label: 'Faturamento', icon: BadgeDollarSign, cap: 'billing.read', pronto: false, fase: 1 },
+  { href: '/painel/billing', label: 'Faturamento', icon: BadgeDollarSign, cap: 'billing.read', pronto: true, fase: 1 },
   { href: '/painel/emails', label: 'E-mails', icon: Mail, cap: 'email.read', pronto: true, fase: 3 },
   { href: '/painel/saude', label: 'Saúde', icon: Activity, cap: 'product.read', pronto: false, fase: 4 },
   { href: '/painel/operacoes', label: 'Operações', icon: Wrench, cap: 'ops.read', pronto: false, fase: 2 },

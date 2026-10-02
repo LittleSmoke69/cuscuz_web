@@ -14,6 +14,8 @@
     "smoke:matriz": "tsx scripts/smoke-matriz.ts",
     "smoke:email": "tsx scripts/smoke-email.ts",
     "smoke:cache": "tsx scripts/smoke-cache.ts",
+    "smoke:seguranca": "tsx scripts/smoke-seguranca.ts",
+    "varre:bundle": "bash scripts/varre-bundle.sh",
     "clean": "rm -rf .next node_modules/.cache"
   },
   "dependencies": {
