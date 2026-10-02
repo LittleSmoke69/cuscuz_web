@@ -28,7 +28,7 @@ const STATUS_POR_EVENTO: Record<string, string | null> = {
 
 interface EventoRow {
   id: string;
-  product_id: string;
+  product_id: string | null;
   gateway_id: string;
   env: string;
   event_type: string | null;
@@ -55,9 +55,14 @@ export async function processarEvento(eventoId: string): Promise<void> {
   if (error || !data) throw new Error(`Evento ${eventoId} não encontrado`);
   const ev = data as EventoRow;
 
+  // Sem dono não há o que aplicar: o evento espera atribuição na tela de
+  // integração. Não é erro, então não marca process_error.
+  if (!ev.product_id) return;
+
   try {
-    const customerId = await resolverCliente(ev);
-    await registrarPagamento(ev, customerId);
+    const comDono = ev as EventoRow & { product_id: string };
+    const customerId = await resolverCliente(comDono);
+    await registrarPagamento(comDono, customerId);
 
     await supabaseService
       .from('billing_events')
@@ -97,7 +102,7 @@ async function contarTentativas(id: string): Promise<number> {
  * URL). Os UUIDs de plano seedados são iguais entre ZapTurboMax e GLeads;
  * tratar qualquer id do produto como global seria erro na mesma família.
  */
-async function resolverCliente(ev: EventoRow): Promise<string | null> {
+async function resolverCliente(ev: EventoRow & { product_id: string }): Promise<string | null> {
   // 1. refId casando com uma conta já conhecida daquele produto
   if (ev.ref_id) {
     const { data } = await supabaseService
@@ -172,7 +177,10 @@ async function resolverCliente(ev: EventoRow): Promise<string | null> {
   return customerId;
 }
 
-async function registrarPagamento(ev: EventoRow, customerId: string | null): Promise<void> {
+async function registrarPagamento(
+  ev: EventoRow & { product_id: string },
+  customerId: string | null,
+): Promise<void> {
   if (!ev.event_type || !ev.external_order_id) return;
 
   const status = STATUS_POR_EVENTO[ev.event_type];

@@ -31,7 +31,10 @@ export type ResultadoIngestao =
 export interface EntradaBruta {
   gatewayId: string;
   gatewaySlug: string;
-  productId: string;
+  /** NULL quando o roteamento não identificou o dono — o evento é gravado assim mesmo. */
+  productId: string | null;
+  routingStatus?: 'routed' | 'unrouted' | 'ambiguous';
+  routingReason?: string;
   env: 'prod' | 'test';
   rawBody: string;
   headers: Record<string, string>;
@@ -75,6 +78,8 @@ export async function gravarEventoBruto(entrada: EntradaBruta): Promise<Resultad
   const linha = {
     gateway_id: entrada.gatewayId,
     product_id: entrada.productId,
+    routing_status: entrada.routingStatus ?? 'routed',
+    routing_reason: entrada.routingReason ?? null,
     env: entrada.env,
     raw_body: entrada.rawBody,
     raw_body_sha256: sha256Hex(entrada.rawBody),

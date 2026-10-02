@@ -123,7 +123,7 @@ regra não existe. Busca de dados em `app/api/**`, renderização em
 |---|---|---|
 | 0 | Fundação: autenticação, auditoria, cofre, site | em andamento |
 | 1 | Espelho read-only dos três bancos → painel consolidado | planejada |
-| 2 | Webhook único (sombra → `replay_raw` → apply) | planejada |
+| 2 | Webhook único (sombra → `replay_raw` → apply) | em andamento |
 | 3 | Central de e-mail (GLeads e ZapFlows primeiro) | planejada |
 | 4 | Conector de escrita, operações e alertas | planejada |
 | 5 | ZTM migra o e-mail, identidade, SSO | planejada |

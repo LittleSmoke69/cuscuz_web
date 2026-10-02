@@ -153,6 +153,9 @@ export async function puxarEventosDoProduto(params: {
         gatewayId,
         gatewaySlug: 'cakto',
         productId: params.productId,
+        // Vindo da API do próprio produto, o dono é conhecido por construção.
+        routingStatus: 'routed',
+        routingReason: 'puxado da API do produto',
         env: ev.env === 'test' ? 'test' : 'prod',
         rawBody,
         headers: {},

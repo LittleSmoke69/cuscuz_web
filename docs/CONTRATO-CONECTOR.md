@@ -148,7 +148,11 @@ evento puxado e um recebido direto passam pelo mesmo caminho de normalização.
 6. Cadastre a mesma chave: `POST /api/admin/products/<slug>/credentials`
    com `{"kind":"internal_api_key","value":"…"}`
 7. `POST /api/admin/products/<slug>/handshake` — confirma e grava as capacidades
-8. Webhook: gere o endereço em `/painel/produtos` e cole no painel do gateway
+8. Webhook: **nada a fazer.** O endereço é um só por gateway, já está em
+   `/painel/integracao` e atende todos os produtos. O que pode ser necessário é
+   mapear a oferta — e isso se resolve sozinho: o primeiro evento de uma oferta
+   nova fica "sem dono" na tela, você atribui uma vez e os seguintes já entram
+   certos
 9. `delivery_mode`: `shadow` → 7 dias de paridade → `replay_raw` → `apply`
 
 Zero deploy no Cuscuz em qualquer um desses passos.
