@@ -19,7 +19,59 @@
 
 -- A tabela de endpoints por produto perde a razão de existir. O token agora é
 -- do gateway e vem da configuração.
+--
+-- A v_matriz_saas da 0006 lê gateway_endpoints, então sai antes e volta logo
+-- abaixo sem ela — sem isso o DROP TABLE recusa por dependência.
+DROP VIEW IF EXISTS v_matriz_saas;
 DROP TABLE IF EXISTS gateway_endpoints;
+
+/*
+ * Mesma view da 0006, com `endpoints` no desenho novo: o endereço é um por
+ * gateway e vale para todos os produtos, então cada gateway aparece em todo
+ * produto, com o que aquele produto já recebeu por ele. `token_hint` fica
+ * vazio — o token mora na configuração (CAKTO_WEBHOOK_TOKEN etc.), não no banco.
+ */
+CREATE OR REPLACE VIEW v_matriz_saas AS
+SELECT
+  p.id,
+  p.slug,
+  p.name,
+  p.base_url,
+  p.is_active,
+  p.sort_order,
+  p.contract_version,
+  p.capabilities_json,
+  p.architecture_json,
+  p.delivery_mode,
+  p.expiry_semantics,
+  p.period_rule_json,
+  COALESCE((
+    SELECT jsonb_object_agg(g.slug, jsonb_build_object(
+             'token_hint', '',
+             'total_events', (SELECT count(*) FROM billing_events be
+                               WHERE be.product_id = p.id AND be.gateway_id = g.id),
+             'last_event_at', (SELECT max(be.received_at) FROM billing_events be
+                                WHERE be.product_id = p.id AND be.gateway_id = g.id)))
+    FROM gateways g
+  ), '{}'::jsonb) AS endpoints,
+  (SELECT jsonb_build_object('ok', h.ok, 'latency_ms', h.latency_ms,
+                             'checked_at', h.checked_at, 'error', h.error,
+                             'reported', h.reported)
+     FROM product_health_checks h
+    WHERE h.product_id = p.id
+    ORDER BY h.checked_at DESC LIMIT 1) AS ultima_saude,
+  (SELECT count(*) FROM product_accounts pa WHERE pa.product_id = p.id)   AS contas,
+  (SELECT count(*) FROM billing_events be WHERE be.product_id = p.id)     AS eventos,
+  (SELECT count(*) FROM payments pm
+    WHERE pm.product_id = p.id AND pm.status = 'paid' AND pm.env = 'prod') AS pagamentos_pagos,
+  (SELECT COALESCE(sum(pm.amount_cents), 0) FROM payments pm
+    WHERE pm.product_id = p.id AND pm.status = 'paid' AND pm.env = 'prod'
+      AND pm.paid_at >= now() - interval '30 days')                        AS receita_30d_cents,
+  (SELECT max(sr.finished_at) FROM sync_runs sr WHERE sr.product_id = p.id) AS ultima_sync
+FROM products p;
+
+COMMENT ON VIEW v_matriz_saas IS
+  'Uma linha por produto: o que ele declara, o que foi descoberto e quanto já foi espelhado. Base da tela /painel/matriz.';
 
 /*
  * Evento sem dono não é descartado.
@@ -67,6 +119,22 @@ CREATE INDEX IF NOT EXISTS idx_billing_events_sem_dono
  * ganha o índice que o torna consultável por (gateway, oferta) e o campo que
  * registra como a linha nasceu — manual ou aprendida de uma atribuição.
  */
+-- Nenhuma migration anterior cria `offers` (a 0005 não a tem, apesar do
+-- comentário acima). Criada aqui com as colunas que o código lê e grava; IF NOT
+-- EXISTS para não brigar com um banco onde ela já exista por fora.
+CREATE TABLE IF NOT EXISTS offers (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  gateway_id        uuid NOT NULL REFERENCES gateways(id) ON DELETE RESTRICT,
+  -- NULL = oferta vista mas ainda sem produto atribuído.
+  product_id        uuid REFERENCES products(id) ON DELETE SET NULL,
+  external_offer_id text,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE offers ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS offers_service ON offers;
+CREATE POLICY offers_service ON offers FOR ALL TO service_role USING (true) WITH CHECK (true);
+
 ALTER TABLE offers
   ADD COLUMN IF NOT EXISTS origem text NOT NULL DEFAULT 'manual'
     CHECK (origem IN ('manual', 'aprendida')),
