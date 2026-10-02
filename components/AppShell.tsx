@@ -24,29 +24,31 @@ interface Me {
 }
 
 /**
- * Cada item declara a capacidade que o habilita e a fase em que entra.
+ * Cada item declara a capacidade que o habilita e se a tela JÁ EXISTE.
  *
- * `fase` existe para o painel ser honesto durante a construção: em vez de um
- * link que leva a uma tela vazia, o item aparece apagado com a fase ao lado.
- * O que está pronto se distingue do que está planejado sem ninguém precisar
- * consultar o plano.
+ * `pronto` é explícito, e não derivado de um número de fase, porque a versão
+ * anterior disso deixava itens de "fase 0" clicáveis antes de a página
+ * existir — o link levava a um 404. Aqui a única forma de um item virar link é
+ * alguém marcar `pronto: true` ao criar a tela.
  */
-const NAV: { href: string; label: string; icon: typeof LayoutDashboard; cap: Capability; fase: number }[] =
-  [
-    { href: '/painel', label: 'Visão geral', icon: LayoutDashboard, cap: 'dashboard.read', fase: 0 },
-    { href: '/painel/produtos', label: 'Produtos', icon: Boxes, cap: 'product.read', fase: 1 },
-    { href: '/painel/clientes', label: 'Clientes', icon: Users, cap: 'customer.read', fase: 1 },
-    { href: '/painel/billing', label: 'Faturamento', icon: BadgeDollarSign, cap: 'billing.read', fase: 1 },
-    { href: '/painel/emails', label: 'E-mails', icon: Mail, cap: 'email.read', fase: 3 },
-    { href: '/painel/saude', label: 'Saúde', icon: Activity, cap: 'product.read', fase: 4 },
-    { href: '/painel/operacoes', label: 'Operações', icon: Wrench, cap: 'ops.read', fase: 2 },
-    { href: '/painel/auditoria', label: 'Auditoria', icon: FileClock, cap: 'audit.read', fase: 0 },
-    { href: '/painel/config', label: 'Configurações', icon: Settings, cap: 'users.manage', fase: 0 },
-  ];
-
-/** Fases já implementadas. Subir este número libera os itens correspondentes. */
-const FASE_ATUAL = 0;
-
+const NAV: {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  cap: Capability;
+  pronto: boolean;
+  fase: number;
+}[] = [
+  { href: '/painel', label: 'Visão geral', icon: LayoutDashboard, cap: 'dashboard.read', pronto: true, fase: 0 },
+  { href: '/painel/produtos', label: 'Produtos', icon: Boxes, cap: 'product.read', pronto: true, fase: 1 },
+  { href: '/painel/clientes', label: 'Clientes', icon: Users, cap: 'customer.read', pronto: false, fase: 1 },
+  { href: '/painel/billing', label: 'Faturamento', icon: BadgeDollarSign, cap: 'billing.read', pronto: false, fase: 1 },
+  { href: '/painel/emails', label: 'E-mails', icon: Mail, cap: 'email.read', pronto: false, fase: 3 },
+  { href: '/painel/saude', label: 'Saúde', icon: Activity, cap: 'product.read', pronto: false, fase: 4 },
+  { href: '/painel/operacoes', label: 'Operações', icon: Wrench, cap: 'ops.read', pronto: false, fase: 2 },
+  { href: '/painel/auditoria', label: 'Auditoria', icon: FileClock, cap: 'audit.read', pronto: false, fase: 0 },
+  { href: '/painel/config', label: 'Configurações', icon: Settings, cap: 'users.manage', pronto: false, fase: 0 },
+];
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -171,7 +173,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {NAV.filter((item) => me.capabilities.includes(item.cap)).map((item) => {
             const Icon = item.icon;
             const ativo = pathname === item.href;
-            const disponivel = item.fase <= FASE_ATUAL;
+            const disponivel = item.pronto;
 
             if (!disponivel) {
               return (
