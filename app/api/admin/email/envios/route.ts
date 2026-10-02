@@ -85,7 +85,7 @@ async function eventosSemEmail(
 
   let q = supabaseService
     .from('billing_events')
-    .select('id, product_id, event_type, customer_email, received_at, routing_reason')
+    .select('id, product_id, event_type, external_order_id, customer_email, received_at, routing_reason')
     .in('event_type', tipos)
     .not('product_id', 'is', null)
     .not('customer_email', 'is', null)
@@ -100,6 +100,7 @@ async function eventosSemEmail(
     id: string;
     product_id: string;
     event_type: string;
+    external_order_id: string | null;
     customer_email: string;
     received_at: string;
     routing_reason: string | null;
@@ -132,8 +133,11 @@ async function eventosSemEmail(
     }
   }
 
-  return linhas
-    .filter((l) => !comEmail.has(l.id))
+  const semFila = linhas.filter((l) => !comEmail.has(l.id));
+  const avisadosPelaCompra = await avisadosPorOutroEvento(semFila);
+
+  return semFila
+    .filter((l) => !avisadosPelaCompra.has(l.id))
     .slice(0, 50)
     .map((l) => {
       const p = porId.get(l.product_id);
@@ -151,6 +155,58 @@ async function eventosSemEmail(
         cobertoPeloProduto: motorProprio,
       };
     });
+}
+
+/**
+ * Eventos cujo cliente JÁ foi avisado por outro evento da mesma compra.
+ *
+ * Uma compra da Cakto chega como `purchase_approved` E `subscription_created`.
+ * O disparo deduplica pelo PEDIDO (`tpl:<template>:<produto>:<pedido>`), então
+ * só o primeiro dos dois entra na fila — o segundo fica sem linha própria em
+ * `email_event_schedule`. Conferir só por `source_event_id` marcava esse
+ * segundo como "ninguém avisou" com o e-mail de boas-vindas já entregue.
+ *
+ * Aqui a pergunta é a mesma que o disparo faz: a chave que ESTE evento geraria
+ * já existe na fila? Se existe, a compra foi avisada.
+ */
+async function avisadosPorOutroEvento(
+  eventos: { id: string; product_id: string; event_type: string; external_order_id: string | null }[],
+): Promise<Set<string>> {
+  const avisados = new Set<string>();
+  const comPedido = eventos.filter((e) => e.external_order_id);
+  if (comPedido.length === 0) return avisados;
+
+  const { data: tpls, error } = await supabaseService
+    .from('email_templates')
+    .select('product_id, key, events')
+    .in('product_id', [...new Set(comPedido.map((e) => e.product_id))]);
+  if (error) throw new Error(`Falha ao carregar templates: ${error.message}`);
+
+  const chavesPorEvento = new Map<string, string[]>();
+  for (const e of comPedido) {
+    const chaves = ((tpls ?? []) as { product_id: string; key: string; events: string[] | null }[])
+      .filter((t) => t.product_id === e.product_id && (t.events ?? []).includes(e.event_type))
+      .map((t) => `tpl:${t.key}:${e.product_id}:${e.external_order_id}`);
+    if (chaves.length > 0) chavesPorEvento.set(e.id, chaves);
+  }
+
+  // Em lotes pelo mesmo motivo de `eventosSemEmail`: o `in` vai na URL.
+  const todas = [...new Set([...chavesPorEvento.values()].flat())];
+  const naFila = new Set<string>();
+  const LOTE = 50;
+  for (let i = 0; i < todas.length; i += LOTE) {
+    const { data, error: erroLote } = await supabaseService
+      .from('email_event_schedule')
+      .select('dedup_key')
+      .in('dedup_key', todas.slice(i, i + LOTE));
+    if (erroLote) throw new Error(`Falha ao conferir a fila: ${erroLote.message}`);
+    for (const r of (data ?? []) as { dedup_key: string }[]) naFila.add(r.dedup_key);
+  }
+
+  for (const [id, chaves] of chavesPorEvento) {
+    if (chaves.some((k) => naFila.has(k))) avisados.add(id);
+  }
+  return avisados;
 }
 
 export async function GET(req: NextRequest) {
