@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { chamarProduto } from '@/lib/connector/client';
+import { invalidarProdutos } from '@/lib/ingest/rotear-evento';
 
 /**
  * Handshake: o produto DECLARA o que sabe fazer, e o Cuscuz guarda.
@@ -104,6 +105,11 @@ export async function executarHandshake(params: {
       updated_at: new Date().toISOString(),
     })
     .eq('id', params.productId);
+
+  // O handshake reescreve capabilities e contract_version: o cache de
+  // produtos tem que cair junto, senão o roteamento e a sincronização
+  // seguiriam decidindo pelo retrato anterior.
+  invalidarProdutos();
 
   await registrar(true, null, h as unknown as Record<string, unknown>);
 

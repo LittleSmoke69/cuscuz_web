@@ -3,6 +3,7 @@ import { handleAuthError, requireCapability } from '@/lib/middleware/auth';
 import { hasCapability } from '@/lib/auth/capabilities';
 import { supabaseService } from '@/lib/supabase/service';
 import { listarGateways, montarUrlsDoGateway } from '@/lib/gateways/registry';
+import { comCache, TTL } from '@/lib/cache/memoria';
 import { ok } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -53,23 +54,37 @@ export async function GET(req: NextRequest) {
     const { data: eventos, error } = await q;
     if (error) throw new Error(error.message);
 
-    // Quatro contagens explícitas. Tentei uma função genérica e ela ficou
-    // ilegível por causa dos tipos encadeados do PostgREST — quatro linhas
-    // claras valem mais que uma abstração que ninguém consegue revisar.
-    const eventosDe = () =>
-      supabaseService.from('billing_events').select('id', { count: 'exact', head: true });
-
-    const [rTotal, rProcessados, rErros, rSemDono] = await Promise.all([
-      eventosDe(),
-      eventosDe().not('processed_at', 'is', null),
-      eventosDe().not('process_error', 'is', null),
-      eventosDe().neq('routing_status', 'routed'),
-    ]);
-
-    const total = rTotal.count ?? 0;
-    const processados = rProcessados.count ?? 0;
-    const comErro = rErros.count ?? 0;
-    const semDono = rSemDono.count ?? 0;
+    /*
+     * Os quatro contadores numa ida só, pela função agregadora (0013), e em
+     * cache por meio minuto.
+     *
+     * Antes eram quatro varreduras completas de billing_events a cada
+     * carregamento da tela — custo que cresceria a cada compra.
+     *
+     * A LISTA de eventos abaixo NÃO é cacheada, de propósito: meio minuto de
+     * atraso num número agregado é aceitável; esconder um evento que acabou de
+     * chegar não é.
+     */
+    const contadores = await comCache('integracao:contadores', TTL.contadores, async () => {
+      const { data, error } = await supabaseService.rpc('contar_eventos_billing', {
+        p_product_id: null,
+      });
+      if (error) throw new Error(error.message);
+      const linha = (Array.isArray(data) ? data[0] : data) as {
+        total: number;
+        processados: number;
+        com_erro: number;
+        sem_dono: number;
+        ultimo_em: string | null;
+      } | undefined;
+      return {
+        total: Number(linha?.total ?? 0),
+        processados: Number(linha?.processados ?? 0),
+        comErro: Number(linha?.com_erro ?? 0),
+        semDono: Number(linha?.sem_dono ?? 0),
+        ultimoEm: linha?.ultimo_em ?? null,
+      };
+    });
 
     const { data: produtos } = await supabaseService
       .from('products')
@@ -82,11 +97,11 @@ export async function GET(req: NextRequest) {
       gateways,
       produtos: produtos ?? [],
       stats: {
-        total,
-        processados,
-        erros: comErro,
-        sem_dono: semDono,
-        ultimo_em: (eventos ?? [])[0]?.received_at ?? null,
+        total: contadores.total,
+        processados: contadores.processados,
+        erros: contadores.comErro,
+        sem_dono: contadores.semDono,
+        ultimo_em: contadores.ultimoEm,
       },
       eventos: eventos ?? [],
     });

@@ -6,6 +6,7 @@ import {
   fingerprint,
 } from '@/lib/vault/aead';
 import type { Secret } from '@/lib/vault/secret';
+import { invalidar } from '@/lib/cache/memoria';
 
 /**
  * ÚNICO módulo que nomeia `vault_app.product_credentials`.
@@ -183,6 +184,11 @@ export async function setCredential(params: {
 
     const row = rows[0];
     if (!row) throw new Error('INSERT da credencial não devolveu linha.');
+
+    // Derruba o cache na hora: sem isto, a chave antiga continuaria sendo
+    // usada até o TTL vencer, e a rotação pareceria não ter funcionado.
+    invalidar(`credencial:${productId}:`);
+
     return toMeta(row);
   });
 }

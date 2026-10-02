@@ -35,6 +35,106 @@ interface Produto {
 
 const LIMITE_PAGINAS = 50; // teto de segurança contra cursor que não avança
 
+/**
+ * Carrega de uma vez as contas espelhadas de uma página inteira.
+ *
+ * Substitui a consulta por linha que havia aqui: numa página de 200
+ * pagamentos eram 200 idas ao banco só para descobrir o dono de cada um.
+ * Agora é UMA, e o laço lê de um Map.
+ *
+ * Não é cache — é a consulta certa. Cache teria o problema de dado velho; isto
+ * não tem, porque o lote é lido no momento em que a página chega.
+ *
+ * O `.in()` é fatiado em blocos de 200: uma lista grande demais estoura o
+ * tamanho da URL do PostgREST, e o erro que volta é genérico e difícil de
+ * diagnosticar — foi exatamente assim que o painel de usuários do ZapTurboMax
+ * passou a mostrar estatística zerada para todo mundo.
+ */
+async function carregarContasPorExternalId(
+  productId: string,
+  ids: (string | null)[],
+): Promise<Map<string, string | null>> {
+  const unicos = [...new Set(ids.filter((i): i is string => Boolean(i)))];
+  const mapa = new Map<string, string | null>();
+  if (unicos.length === 0) return mapa;
+
+  for (let i = 0; i < unicos.length; i += 200) {
+    const bloco = unicos.slice(i, i + 200);
+    const { data, error } = await supabaseService
+      .from('product_accounts')
+      .select('external_user_id, customer_id')
+      .eq('product_id', productId)
+      .in('external_user_id', bloco);
+
+    if (error) throw new Error(`Falha ao carregar contas: ${error.message}`);
+    for (const linha of (data ?? []) as { external_user_id: string; customer_id: string | null }[]) {
+      mapa.set(linha.external_user_id, linha.customer_id);
+    }
+  }
+  return mapa;
+}
+
+/**
+ * Grava uma página inteira numa chamada, com volta para linha a linha.
+ *
+ * O upsert em lote troca 200 idas ao banco por uma. O risco é conhecido: uma
+ * linha ruim derruba o lote inteiro e some com a contagem de erros. Daí o
+ * fallback — se o lote falha, refaz linha a linha, o que isola a linha
+ * problemática e preserva o número de gravados e de erros.
+ *
+ * Na prática o caminho lento quase nunca roda; quando roda, é exatamente
+ * quando se precisa saber QUAL linha está errada.
+ */
+async function gravarEmLote(
+  tabela: string,
+  linhas: Record<string, unknown>[],
+  onConflict: string,
+): Promise<{ gravados: number; erros: number; detalhe?: string }> {
+  if (linhas.length === 0) return { gravados: 0, erros: 0 };
+
+  const { error } = await supabaseService.from(tabela).upsert(linhas, { onConflict });
+  if (!error) return { gravados: linhas.length, erros: 0 };
+
+  console.warn(`[sync] lote em ${tabela} falhou (${error.message}); refazendo linha a linha`);
+
+  let gravados = 0;
+  let erros = 0;
+  let primeiroErro: string | undefined;
+
+  for (const linha of linhas) {
+    const { error: e } = await supabaseService.from(tabela).upsert(linha, { onConflict });
+    if (e) {
+      erros += 1;
+      primeiroErro ??= e.message;
+    } else {
+      gravados += 1;
+    }
+  }
+  return { gravados, erros, detalhe: primeiroErro };
+}
+
+/** Mesma ideia para clientes por e-mail, usada na sincronização de usuários. */
+async function carregarClientesPorEmail(emails: string[]): Promise<Map<string, string>> {
+  const unicos = [...new Set(emails.filter(Boolean))];
+  const mapa = new Map<string, string>();
+  if (unicos.length === 0) return mapa;
+
+  for (let i = 0; i < unicos.length; i += 200) {
+    const bloco = unicos.slice(i, i + 200);
+    const { data, error } = await supabaseService
+      .from('customers')
+      .select('id, email_normalized')
+      .is('merged_into', null)
+      .in('email_normalized', bloco);
+
+    if (error) throw new Error(`Falha ao carregar clientes: ${error.message}`);
+    for (const c of (data ?? []) as { id: string; email_normalized: string }[]) {
+      mapa.set(c.email_normalized, c.id);
+    }
+  }
+  return mapa;
+}
+
 async function paginarProduto<T>(
   produto: Produto,
   caminho: string,
@@ -135,35 +235,41 @@ export async function sincronizarUsuarios(produto: Produto, since: string | null
     let gravados = 0;
     let erros = 0;
 
+    // Uma consulta para a página inteira. Quem já existe sai daqui; só quem
+    // falta passa pelo INSERT individual mais abaixo.
+    const jaConhecidos = await carregarClientesPorEmail(
+      itens.filter((u) => emailValido(u.email)).map((u) => normalizarEmail(u.email)),
+    );
+    const paraGravar: Record<string, unknown>[] = [];
+
     for (const u of itens) {
       if (!emailValido(u.email)) {
         erros += 1;
         continue;
       }
-      const customerId = await resolverCliente(u.email, u.full_name, u.phone);
+      const normalizado = normalizarEmail(u.email);
+      const customerId =
+        jaConhecidos.get(normalizado) ??
+        (await resolverCliente(u.email, u.full_name, u.phone));
 
-      const { error } = await supabaseService.from('product_accounts').upsert(
-        {
-          product_id: produto.id,
-          customer_id: customerId,
-          external_user_id: u.external_user_id,
-          email_raw: u.email,
-          email_normalized: normalizarEmail(u.email),
-          full_name: u.full_name,
-          phone: u.phone,
-          status_remote: u.role,
-          is_active: u.is_active,
-          quotas_json: u.quota ?? {},
-          created_at_remote: u.created_at,
-          last_synced_at: new Date().toISOString(),
-        },
-        { onConflict: 'product_id,email_normalized' },
-      );
-
-      if (error) erros += 1;
-      else gravados += 1;
+      paraGravar.push({
+        product_id: produto.id,
+        customer_id: customerId,
+        external_user_id: u.external_user_id,
+        email_raw: u.email,
+        email_normalized: normalizado,
+        full_name: u.full_name,
+        phone: u.phone,
+        status_remote: u.role,
+        is_active: u.is_active,
+        quotas_json: u.quota ?? {},
+        created_at_remote: u.created_at,
+        last_synced_at: new Date().toISOString(),
+      });
     }
-    return { gravados, erros };
+
+    const r = await gravarEmLote('product_accounts', paraGravar, 'product_id,email_normalized');
+    return { gravados: gravados + r.gravados, erros: erros + r.erros };
   });
 }
 
@@ -196,23 +302,20 @@ export async function sincronizarPagamentos(
       let gravados = 0;
       let erros = 0;
 
+      // Uma consulta para a página inteira, em vez de uma por pagamento.
+      // `external_user_id` só tem significado dentro do produto, então a conta
+      // espelhada continua sendo a única ponte confiável até o cliente.
+      const contas = await carregarContasPorExternalId(
+        produto.id,
+        itens.map((p) => p.external_user_id),
+      );
+      const paraGravar: Record<string, unknown>[] = [];
+
       for (const p of itens) {
         const gatewayId = gatewaysPorSlug.get(p.gateway) ?? gatewaysPorSlug.get('cakto') ?? null;
+        const customerId = p.external_user_id ? (contas.get(p.external_user_id) ?? null) : null;
 
-        // Liga ao cliente pela conta já espelhada, que é a única ponte
-        // confiável: `external_user_id` só tem significado dentro do produto.
-        let customerId: string | null = null;
-        if (p.external_user_id) {
-          const { data } = await supabaseService
-            .from('product_accounts')
-            .select('customer_id')
-            .eq('product_id', produto.id)
-            .eq('external_user_id', p.external_user_id)
-            .maybeSingle();
-          customerId = (data as { customer_id: string | null } | null)?.customer_id ?? null;
-        }
-
-        const { error } = await supabaseService.from('payments').upsert(
+        paraGravar.push(
           {
             product_id: produto.id,
             gateway_id: gatewayId,
@@ -234,13 +337,15 @@ export async function sincronizarPagamentos(
             source: 'product_sync',
             updated_at: new Date().toISOString(),
           },
-          { onConflict: 'gateway_id,product_id,env,external_order_id' },
         );
-
-        if (error) erros += 1;
-        else gravados += 1;
       }
-      return { gravados, erros };
+
+      const r = await gravarEmLote(
+        'payments',
+        paraGravar,
+        'gateway_id,product_id,env,external_order_id',
+      );
+      return { gravados: gravados + r.gravados, erros: erros + r.erros };
     },
   );
 }
@@ -277,14 +382,13 @@ export async function sincronizarAssinaturas(produto: Produto, since: string | n
       let gravados = 0;
       let erros = 0;
 
+      const contas = await carregarContasPorExternalId(
+        produto.id,
+        itens.map((s) => s.external_user_id),
+      );
+
       for (const s of itens) {
-        const { data } = await supabaseService
-          .from('product_accounts')
-          .select('customer_id')
-          .eq('product_id', produto.id)
-          .eq('external_user_id', s.external_user_id)
-          .maybeSingle();
-        const customerId = (data as { customer_id: string | null } | null)?.customer_id;
+        const customerId = contas.get(s.external_user_id) ?? null;
         if (!customerId) {
           // Sem conta espelhada ainda: a próxima rodada pega, depois que
           // usuários for sincronizado. Não é erro.

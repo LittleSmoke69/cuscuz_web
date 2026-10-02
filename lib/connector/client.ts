@@ -1,4 +1,5 @@
 import { getCredential, getRetiredCredentialInGrace } from '@/lib/vault/credentials';
+import { comCache, invalidar, TTL } from '@/lib/cache/memoria';
 
 /**
  * Cliente server-to-server do Cuscuz para a API interna dos produtos.
@@ -44,7 +45,25 @@ export async function chamarProduto<T>(params: {
   corpo?: unknown;
   timeoutMs?: number;
 }): Promise<RespostaConector<T>> {
-  const chave = await getCredential(params.productId, 'internal_api_key');
+  /*
+   * A chave vem do cache por alguns segundos.
+   *
+   * Sem isso, cada chamada ao produto custa uma ida ao Postgres do cofre mais
+   * uma decifragem AES — e uma rodada de sincronização faz dezenas de
+   * chamadas, todas com a MESMA chave. Era trabalho puro.
+   *
+   * O TTL é curto de propósito: manter segredo decifrado em memória é uma
+   * troca, e 30 segundos já elimina a releitura dentro de uma rodada sem
+   * estender muito a janela. Rotacionar a credencial invalida na hora
+   * (lib/vault/credentials.ts), então o TTL só importa se a chave mudar por
+   * fora do painel.
+   */
+  const chave = await comCache(
+    `credencial:${params.productId}:internal_api_key`,
+    TTL.credencial,
+    () => getCredential(params.productId, 'internal_api_key'),
+  );
+
   if (!chave) {
     return { ok: false, status: 0, error: 'Produto sem chave de API interna no cofre' };
   }
@@ -71,6 +90,10 @@ export async function chamarProduto<T>(params: {
      * entrega falharia durante esses segundos.
      */
     if (res.status === 401) {
+      // Tomou 401: a chave em cache pode estar velha. Derruba antes de tentar
+      // a aposentada, senão as próximas chamadas repetiriam o mesmo 401 até o
+      // TTL acabar.
+      invalidarCredencial(params.productId);
       const anterior = await getRetiredCredentialInGrace(params.productId, 'internal_api_key');
       if (anterior) res = await executar(anterior.reveal());
     }
@@ -89,4 +112,9 @@ export async function chamarProduto<T>(params: {
     const detalhe = e instanceof Error ? e.message : String(e);
     return { ok: false, status: 0, error: detalhe };
   }
+}
+
+/** Derruba a chave em cache de um produto. Chamada ao rotacionar e no 401. */
+export function invalidarCredencial(productId: string): void {
+  invalidar(`credencial:${productId}:`);
 }

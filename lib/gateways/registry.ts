@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { getOptionalSecret } from '@/lib/config/secrets';
+import { comCache, invalidar, TTL } from '@/lib/cache/memoria';
 import type { ConfigGateway } from '@/lib/webhooks/verify';
 
 /**
@@ -41,7 +42,20 @@ function paraGateway(g: GatewayRow): Gateway {
   };
 }
 
+/**
+ * Gateway pelo slug.
+ *
+ * Em cache por um minuto: é lido em TODO webhook que chega e a linha muda
+ * quando alguém cadastra ou reconfigura um gateway, o que é raro. Um minuto de
+ * dado velho aqui significa, no pior caso, um gateway recém-cadastrado
+ * demorando até um minuto para responder — e `invalidarGateways()` cobre o
+ * caminho pelo painel.
+ */
 export async function resolverGateway(slug: string): Promise<Gateway | null> {
+  return comCache(`gateway:${slug}`, TTL.referencia, () => buscarGateway(slug));
+}
+
+async function buscarGateway(slug: string): Promise<Gateway | null> {
   const { data, error } = await supabaseService
     .from('gateways')
     .select(COLUNAS)
@@ -54,14 +68,21 @@ export async function resolverGateway(slug: string): Promise<Gateway | null> {
 }
 
 export async function listarGateways(): Promise<Gateway[]> {
-  const { data, error } = await supabaseService
-    .from('gateways')
-    .select(COLUNAS)
-    .eq('is_active', true)
-    .order('slug');
+  return comCache('gateway:lista', TTL.referencia, async () => {
+    const { data, error } = await supabaseService
+      .from('gateways')
+      .select(COLUNAS)
+      .eq('is_active', true)
+      .order('slug');
 
-  if (error || !data) return [];
-  return (data as GatewayRow[]).map(paraGateway);
+    if (error || !data) return [];
+    return (data as GatewayRow[]).map(paraGateway);
+  });
+}
+
+/** Chamar ao cadastrar ou alterar gateway. */
+export function invalidarGateways(): void {
+  invalidar('gateway:');
 }
 
 /** O token compartilhado por todos os gateways. `null` quando não configurado. */

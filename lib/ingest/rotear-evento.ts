@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { emailValido, normalizarEmail } from '@/lib/identity/normalize';
+import { comCache, invalidar, TTL } from '@/lib/cache/memoria';
 
 /**
  * Descobre a qual produto um evento pertence.
@@ -102,21 +103,33 @@ export async function rotearEvento(params: {
   }
 
   // ── 4. Produto único neste gateway ───────────────────────────────────────
-  const { data: produtos } = await supabaseService
-    .from('products')
-    .select('id, slug, architecture_json')
-    .eq('is_active', true);
+  //
+  // Produtos e gateways são dado de referência: poucas linhas, lidas em TODO
+  // evento que chega sem oferta mapeada. Um minuto de cache elimina essa
+  // releitura; cadastrar produto no painel invalida na hora.
+  const produtos = await comCache('produtos:ativos', TTL.referencia, async () => {
+    const { data } = await supabaseService
+      .from('products')
+      .select('id, slug, architecture_json')
+      .eq('is_active', true);
+    return (data ?? []) as { id: string; slug: string; architecture_json: { gateways?: string[] } }[];
+  });
 
-  const { data: gw } = await supabaseService
-    .from('gateways')
-    .select('slug')
-    .eq('id', params.gatewayId)
-    .maybeSingle();
-  const gatewaySlug = (gw as { slug: string } | null)?.slug;
+  const gatewaySlug = await comCache(`gateway:slug:${params.gatewayId}`, TTL.referencia, async () => {
+    const { data } = await supabaseService
+      .from('gateways')
+      .select('slug')
+      .eq('id', params.gatewayId)
+      .maybeSingle();
+    return (data as { slug: string } | null)?.slug ?? null;
+  });
 
-  const candidatos = ((produtos ?? []) as { id: string; architecture_json: { gateways?: string[] } }[])
-    .filter((p) => gatewaySlug && Array.isArray(p.architecture_json?.gateways)
-      && p.architecture_json.gateways.includes(gatewaySlug));
+  const candidatos = produtos.filter(
+    (p) =>
+      gatewaySlug &&
+      Array.isArray(p.architecture_json?.gateways) &&
+      p.architecture_json.gateways.includes(gatewaySlug),
+  );
 
   if (candidatos.length === 1) {
     return {
@@ -191,4 +204,15 @@ export async function atribuirEvento(params: {
   if (error) throw new Error(error.message);
 
   return { atribuidos: (afetados ?? []).length, ofertaAprendida };
+}
+
+/**
+ * Derruba o cache de produtos. Chamar ao criar, editar ou desativar produto.
+ *
+ * Sem isto, um produto recém-cadastrado levaria até um minuto para entrar no
+ * roteamento — e, pior, um produto desativado continuaria recebendo evento
+ * nesse intervalo.
+ */
+export function invalidarProdutos(): void {
+  invalidar('produtos:');
 }

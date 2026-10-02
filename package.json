@@ -13,6 +13,7 @@
     "smoke:gateways": "tsx scripts/smoke-gateways.ts",
     "smoke:matriz": "tsx scripts/smoke-matriz.ts",
     "smoke:email": "tsx scripts/smoke-email.ts",
+    "smoke:cache": "tsx scripts/smoke-cache.ts",
     "clean": "rm -rf .next node_modules/.cache"
   },
   "dependencies": {
