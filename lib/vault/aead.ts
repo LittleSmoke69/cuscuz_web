@@ -51,6 +51,19 @@ function credentialAad({ productId, kind, keyVersion }: AadParts): string {
   return `${productId}|${kind}|${keyVersion}`;
 }
 
+/**
+ * AAD da senha de uma conta SMTP.
+ *
+ * Amarra o blob à LINHA: um ciphertext copiado de uma conta para outra falha a
+ * autenticação em vez de decifrar. Sem isso, quem tivesse UPDATE no banco
+ * trocaria as senhas de lugar e os envios sairiam pela caixa errada — com o
+ * remetente de um produto e a autenticação de outro, que é exatamente o que
+ * quebra alinhamento DMARC.
+ */
+export function smtpAad(accountId: string, keyVersion = CURRENT_KEY_VERSION): string {
+  return `smtp_account|${accountId}|password|${keyVersion}`;
+}
+
 /** AAD do segredo TOTP de um operador — mesma ideia, outro domínio. */
 export function totpAad(userId: string, keyVersion = CURRENT_KEY_VERSION): string {
   return `cuscuz_user|${userId}|totp|${keyVersion}`;

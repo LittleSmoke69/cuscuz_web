@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import { shellInput, shellLabel, shellPanel, shellPrimaryButton, shellSecondaryButton, shellTabActive, shellTabInactive } from '@/lib/shellStyles';
 import { ATRASOS, CORPO_PADRAO, EVENTOS, VARIAVEIS, rotuloDoAtraso, rotuloDoEvento } from '@/lib/email/eventos';
+import EditorTemplate from '@/components/Email/EditorTemplate';
+import ContasSmtp from '@/components/Email/ContasSmtp';
 
 interface Produto { slug: string; name: string }
 
@@ -35,7 +37,7 @@ const ORIGEM: Record<TemplateLinha['origem'], { rotulo: string; titulo: string }
   codigo: { rotulo: 'do código', titulo: 'Ainda não existe linha no banco; vale a reserva do código' },
 };
 
-type Aba = 'templates' | 'campanhas' | 'importar';
+type Aba = 'templates' | 'contas' | 'campanhas' | 'importar';
 
 export default function EmailView() {
   const [aba, setAba] = useState<Aba>('templates');
@@ -47,6 +49,7 @@ export default function EmailView() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [criando, setCriando] = useState(false);
+  const [editando, setEditando] = useState<string | null>(null);
 
   const [nova, setNova] = useState({
     name: '',
@@ -127,6 +130,7 @@ export default function EmailView() {
 
   const abas: { id: Aba; rotulo: string }[] = [
     { id: 'templates', rotulo: 'Templates' },
+    { id: 'contas', rotulo: 'Contas de envio' },
     { id: 'campanhas', rotulo: 'Campanhas por evento' },
     { id: 'importar', rotulo: 'Importar do produto' },
   ];
@@ -170,8 +174,8 @@ export default function EmailView() {
         <section className={shellPanel}>
           <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
             {produto
-              ? 'O que este produto enxerga. "Padrão" é herdado; editar aqui cria uma versão só dele, sem afetar os outros.'
-              : 'Textos que valem para todos os produtos. Cada SaaS pode sobrescrever qualquer um sem mexer neste.'}
+              ? 'Clique no nome para editar. O texto é só deste produto — os outros não são afetados.'
+              : 'Escolha um produto acima para editar os textos dele. Cada SaaS tem o conjunto completo e independente.'}
           </p>
 
           {!templates ? (
@@ -191,7 +195,14 @@ export default function EmailView() {
                   {templates.map((t) => (
                     <tr key={t.key} className="border-t border-[var(--card-border)] align-top">
                       <td className="px-3 py-3">
-                        <span className="font-medium">{t.name}</span>
+                        {produto ? (
+                          <button type="button" onClick={() => setEditando(t.key)}
+                            className="text-left font-medium underline-offset-2 hover:underline">
+                            {t.name}
+                          </button>
+                        ) : (
+                          <span className="font-medium">{t.name}</span>
+                        )}
                         <code className="block text-xs text-muted-foreground">{t.key}</code>
                         {t.trigger && (
                           <p className="mt-1 max-w-[260px] text-xs leading-snug text-muted-foreground">{t.trigger}</p>
@@ -341,6 +352,17 @@ export default function EmailView() {
           </div>
         </section>
       )}
+
+      {editando && produto && (
+        <EditorTemplate
+          chave={editando}
+          produto={produto}
+          onFechar={() => setEditando(null)}
+          onSalvo={() => { setAviso('Template salvo. A versão anterior ficou guardada.'); void carregarTemplates(produto); }}
+        />
+      )}
+
+      {aba === 'contas' && <ContasSmtp />}
 
       {/* ─── Importar ─── */}
       {aba === 'importar' && (

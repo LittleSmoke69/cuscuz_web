@@ -18,6 +18,7 @@
 import { loadSecrets } from '../lib/config/secrets';
 import { encryptCredential, decryptCredential, fingerprint } from '../lib/vault/aead';
 import { ipMatchesCidr } from '../lib/middleware/ip-allowlist';
+import { encryptWithAad, decryptWithAad, smtpAad } from '../lib/vault/aead';
 
 async function main() {
   await loadSecrets();
@@ -75,6 +76,31 @@ async function main() {
   check('CIDR /20 recusa', !ipMatchesCidr('10.1.16.1', '10.1.0.0/20'));
   check('IPv6 casa', ipMatchesCidr('2804:14d:1::5', '2804:14d::/32'));
   check('IPv4 mapeado em IPv6 casa faixa v4', ipMatchesCidr('::ffff:189.40.12.7', '189.40.12.0/24'));
+
+  // ─── Senha de conta SMTP ──────────────────────────────────────────────
+  //
+  // O AAD amarra o blob à LINHA. Sem isso, quem tivesse UPDATE no banco
+  // trocaria as senhas de duas contas de lugar e os envios sairiam com o
+  // remetente de um domínio autenticando pela caixa de outro — que é
+  // exatamente o que quebra alinhamento DMARC e manda tudo para spam.
+  const CONTA_A = '11111111-1111-4111-8111-111111111111';
+  const CONTA_B = '22222222-2222-4222-8222-222222222222';
+  const senhaSmtp = 'senha-da-caixa-suporte-2026';
+
+  const blobSmtp = encryptWithAad(senhaSmtp, smtpAad(CONTA_A));
+  check('SMTP: ida e volta devolve a senha',
+    decryptWithAad(blobSmtp, smtpAad(CONTA_A), 'x').reveal() === senhaSmtp);
+
+  let trocouDeConta = false;
+  try { decryptWithAad(blobSmtp, smtpAad(CONTA_B), 'x'); } catch { trocouDeConta = true; }
+  check('SMTP: senha movida para OUTRA conta NAO decifra', trocouDeConta);
+
+  check('SMTP: a senha nao aparece no blob cifrado',
+    !blobSmtp.toString('utf8').includes(senhaSmtp) && !blobSmtp.toString('latin1').includes(senhaSmtp));
+
+  const smtpSecret = decryptWithAad(blobSmtp, smtpAad(CONTA_A), 'smtp');
+  check('SMTP: a senha decifrada nao vaza em JSON',
+    !JSON.stringify({ smtpSecret }).includes(senhaSmtp));
 
   console.log(falhas === 0 ? '\nTodos passaram.' : `\n${falhas} FALHA(S).`);
   process.exit(falhas === 0 ? 0 : 1);
