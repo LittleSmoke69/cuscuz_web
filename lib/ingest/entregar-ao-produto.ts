@@ -18,8 +18,22 @@ import { chamarProduto } from '@/lib/connector/client';
  */
 
 export type ResultadoEntrega =
-  | { entregue: true; via: 'apply' | 'replay_raw'; externalUserId: string | null; detalhe?: string }
+  | {
+      entregue: true;
+      via: 'apply' | 'conta' | 'replay_raw';
+      externalUserId: string | null;
+      /** Senha inicial, quando a conta foi criada agora. Só trafega até o e-mail. */
+      senhaInicial?: string | null;
+      detalhe?: string;
+    }
   | { entregue: false; motivo: string };
+
+/** Eventos que liberam acesso. Reembolso e chargeback não criam conta. */
+const EVENTOS_DE_LIBERACAO = new Set([
+  'purchase_approved',
+  'subscription_created',
+  'subscription_renewed',
+]);
 
 interface ProdutoEntrega {
   id: string;
@@ -71,8 +85,35 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
 
   if (produto.delivery_mode === 'apply') {
     const capacidades = Array.isArray(produto.capabilities_json) ? produto.capabilities_json : [];
+
+    /*
+     * Dois contratos de escrita, e o produto escolhe pelo que declara.
+     *
+     * `billing_apply` é o contrato gordo: o Cuscuz manda o evento inteiro e o
+     * produto aplica com a lógica que já tem (tiers por valor pago, cota,
+     * boas-vindas). ZapTurboMax e GLeads têm isso porque já tinham faturamento.
+     *
+     * O ZapFlows não tem — nunca teve billing. Ele declara as peças soltas:
+     * `account.create` e `account.activate_plan`. Antes desta ramificação, a
+     * entrega para ele parava em "produto não declara billing_apply" mesmo com
+     * o modo em `apply`: um beco sem saída, porque nenhuma configuração do
+     * painel resolveria. Compor as peças é o que torna o conjunto declarado
+     * suficiente.
+     */
     if (!capacidades.includes('billing_apply')) {
-      return { entregue: false, motivo: 'produto não declara billing_apply' };
+      if (capacidades.includes('account.create')) {
+        return entregarPorConta({
+          produto,
+          capacidades,
+          eventoId,
+          eventType: evento.event_type,
+          dados: evento.normalized_json.data,
+        });
+      }
+      return {
+        entregue: false,
+        motivo: 'produto não declara billing_apply nem account.create',
+      };
     }
 
     const r = await chamarProduto<{
@@ -117,6 +158,122 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
   return { entregue: false, motivo: `modo desconhecido: ${produto.delivery_mode}` };
 }
 
+/**
+ * Entrega compondo as capacidades de conta, para quem não tem `billing_apply`.
+ *
+ * Ordem: cria a conta (idempotente do lado do produto — e-mail que já existe
+ * volta com `criado: false`), depois libera o plano que a OFERTA diz ter sido
+ * vendido. O plano vem da oferta e não do valor pago de propósito: inferir
+ * plano por preço é o que faz um cliente que pagou com desconto receber menos
+ * do que comprou.
+ */
+async function entregarPorConta(params: {
+  produto: ProdutoEntrega;
+  capacidades: string[];
+  eventoId: string;
+  eventType: string;
+  dados: Record<string, unknown>;
+}): Promise<ResultadoEntrega> {
+  if (!EVENTOS_DE_LIBERACAO.has(params.eventType)) {
+    return { entregue: false, motivo: `${params.eventType} não libera acesso` };
+  }
+
+  const { data: ev } = await supabaseService
+    .from('billing_events')
+    .select('customer_email, customer_name, gateway_id, external_offer_id')
+    .eq('id', params.eventoId)
+    .maybeSingle();
+
+  const info = ev as {
+    customer_email: string | null;
+    customer_name: string | null;
+    gateway_id: string;
+    external_offer_id: string | null;
+  } | null;
+
+  if (!info?.customer_email) return { entregue: false, motivo: 'evento sem e-mail de cliente' };
+
+  // ── 1. conta ────────────────────────────────────────────────────────────
+  const criacao = await chamarProduto<{
+    external_user_id: string;
+    criado: boolean;
+    senha: string | null;
+  }>({
+    productId: params.produto.id,
+    baseUrl: params.produto.base_url,
+    caminho: '/api/internal/cuscuz/v1/users',
+    metodo: 'POST',
+    corpo: { email: info.customer_email, nome: info.customer_name },
+    timeoutMs: 30_000,
+  });
+
+  if (!criacao.ok || !criacao.data?.external_user_id) {
+    throw new Error(criacao.error ?? `o produto respondeu ${criacao.status} ao criar a conta`);
+  }
+
+  const externalUserId = criacao.data.external_user_id;
+  await amarrarConta(params.produto.id, params.eventoId, externalUserId);
+
+  const partes = [criacao.data.criado ? 'conta criada' : 'conta já existia'];
+
+  // ── 2. plano ────────────────────────────────────────────────────────────
+  const planCode = await planoDaOferta(info.gateway_id, info.external_offer_id);
+
+  if (!planCode) {
+    partes.push('sem plano: a oferta não aponta para nenhum');
+  } else if (!params.capacidades.includes('account.activate_plan')) {
+    partes.push(`plano ${planCode} não aplicado: produto não declara account.activate_plan`);
+  } else {
+    const ativacao = await chamarProduto<Record<string, unknown>>({
+      productId: params.produto.id,
+      baseUrl: params.produto.base_url,
+      caminho: `/api/internal/cuscuz/v1/users/${encodeURIComponent(externalUserId)}/plan`,
+      metodo: 'POST',
+      corpo: { plan_id: planCode },
+      timeoutMs: 30_000,
+    });
+
+    /*
+     * Falha na ativação NÃO desfaz a conta criada.
+     *
+     * A conta é o acesso; o plano é o tamanho dele. Perder o plano deixa o
+     * cliente com o mínimo e um alerta no painel — recuperável. Desfazer a
+     * conta deixaria quem pagou sem nada, e a retentativa do cron recriaria
+     * tudo de qualquer forma.
+     */
+    if (!ativacao.ok) {
+      partes.push(`plano ${planCode} FALHOU: ${ativacao.error ?? `HTTP ${ativacao.status}`}`);
+    } else {
+      partes.push(`plano ${planCode} liberado`);
+      await supabaseService
+        .from('product_accounts')
+        .update({ plan_slug: planCode, is_active: true, last_synced_at: new Date().toISOString() })
+        .eq('product_id', params.produto.id)
+        .eq('external_user_id', externalUserId);
+    }
+  }
+
+  return {
+    entregue: true,
+    via: 'conta',
+    externalUserId,
+    senhaInicial: criacao.data.criado ? criacao.data.senha : null,
+    detalhe: partes.join('; '),
+  };
+}
+
+/** Qual plano do produto esta oferta vende. NULL = oferta ainda não mapeada. */
+async function planoDaOferta(gatewayId: string, externalOfferId: string | null): Promise<string | null> {
+  if (!externalOfferId) return null;
+  const { data } = await supabaseService
+    .from('offers')
+    .select('plan_code')
+    .eq('gateway_id', gatewayId)
+    .eq('external_offer_id', externalOfferId)
+    .maybeSingle();
+  return (data as { plan_code: string | null } | null)?.plan_code ?? null;
+}
+
 /** Grava o id que o produto devolveu na conta espelhada deste cliente. */
 async function amarrarConta(productId: string, eventoId: string, externalUserId: string) {
   const { data } = await supabaseService
@@ -128,10 +285,15 @@ async function amarrarConta(productId: string, eventoId: string, externalUserId:
   const email = (data as { customer_email: string | null } | null)?.customer_email;
   if (!email) return;
 
+  /*
+   * Sem `.is('external_user_id', null)`: o id que o PRODUTO acabou de devolver é
+   * a verdade, e a condição antiga impedia justamente consertar as contas que
+   * receberam o `?ref=` do gateway por engano — elas não estavam nulas, estavam
+   * erradas, e ficariam erradas para sempre.
+   */
   await supabaseService
     .from('product_accounts')
     .update({ external_user_id: externalUserId, last_synced_at: new Date().toISOString() })
     .eq('product_id', productId)
-    .eq('email_normalized', email.trim().toLowerCase())
-    .is('external_user_id', null);
+    .eq('email_normalized', email.trim().toLowerCase());
 }

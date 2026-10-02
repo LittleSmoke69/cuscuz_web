@@ -19,6 +19,41 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0001` | usuários do painel, sessões, auditoria, allowlist, rate limit |
 | `0002` | registro de produtos e histórico de saúde |
 | `0003` | cofre de credenciais (schema `vault_app`) |
+| `0004` | gateways, webhooks e eventos de faturamento |
+| `0005` | armazém: clientes, contas, planos, pagamentos, assinaturas |
+| `0006` | matriz de arquitetura dos SaaS |
+| `0007` | webhook único, com roteamento pelo conteúdo |
+| `0008` | token único para todos os gateways |
+| `0009` | motor de e-mail: marcas, contas SMTP, templates, campanhas |
+| `0010` | semente dos templates extraídos do ZapTurboMax |
+| `0011` | índices que o upsert do PostgREST consegue inferir |
+| `0012` | conjunto independente de templates por produto |
+| `0013` | contadores de evento numa ida só ao banco |
+| `0014` | funções da visão geral e do faturamento |
+| `0015` | regra de roteamento, formato do id de usuário, planos e fila de e-mail |
+
+### Depois da `0015`
+
+A migration conserta dados além de criar colunas. Confira o que ela mexeu:
+
+```sql
+-- contas que tinham o ?ref= do gateway no lugar do id do produto
+SELECT p.slug, count(*) FROM product_accounts pa JOIN products p ON p.id = pa.product_id
+WHERE pa.external_user_id IS NULL GROUP BY p.slug;
+
+-- eventos cujo dono contradiz a oferta (deve voltar vazio depois do reparo)
+SELECT e.id, e.external_offer_id, e.routing_rule
+FROM billing_events e JOIN offers o
+  ON o.gateway_id = e.gateway_id AND o.external_offer_id = e.external_offer_id
+WHERE o.product_id IS NOT NULL AND e.product_id IS DISTINCT FROM o.product_id;
+```
+
+Depois rode, nesta ordem:
+
+```bash
+npx tsx scripts/repara-roteamento.ts              # mostra o que faria
+npx tsx scripts/repara-roteamento.ts --executa --reprocessa
+```
 
 ### Depois da `0003`
 

@@ -17,10 +17,24 @@ import { invalidarProdutos } from '@/lib/ingest/rotear-evento';
 
 export const CAMINHO_HEALTH = '/api/internal/cuscuz/v1/health';
 
+/** Um plano como o PRODUTO o descreve. Os nomes variam; a leitura é tolerante. */
+export interface PlanoDeclarado {
+  id?: string;
+  code?: string;
+  label?: string;
+  name?: string;
+  preco_centavos?: number;
+  price_cents?: number;
+  instancias_extras?: number;
+  checkout_url?: string;
+  interval?: string;
+}
+
 export interface RespostaHealth {
   product_slug?: string;
   contract_versions?: number[];
   capabilities?: string[];
+  plans?: PlanoDeclarado[];
   expiry_semantics?: 'materialized' | 'computed';
   period_rule?: Record<string, unknown>;
   counts?: Record<string, number | null>;
@@ -36,6 +50,7 @@ export interface ResultadoHandshake {
   contract_version: number;
   capabilities: string[];
   database_ok: boolean | null;
+  planos?: number;
   erro?: string;
   mudou?: string[];
 }
@@ -106,6 +121,10 @@ export async function executarHandshake(params: {
     })
     .eq('id', params.productId);
 
+  // O produto é quem sabe quais planos ele vende. Guardar aqui é o que permite
+  // a oferta apontar para um `plan_code` que existe de verdade do outro lado.
+  const planos = await guardarPlanos(params.productId, h.plans);
+
   // O handshake reescreve capabilities e contract_version: o cache de
   // produtos tem que cair junto, senão o roteamento e a sincronização
   // seguiriam decidindo pelo retrato anterior.
@@ -120,6 +139,92 @@ export async function executarHandshake(params: {
     contract_version: versao,
     capabilities,
     database_ok: h.database_ok ?? null,
+    planos,
     ...(mudou.length > 0 ? { mudou } : {}),
   };
+}
+
+/**
+ * Espelha o catálogo de planos do produto em `plans` e `plan_prices`.
+ *
+ * Antes disso o Cuscuz descartava o campo `plans` do /health, e `plans` ficava
+ * vazia. A consequência aparecia tarde: `payments.plan_code` nascia nulo, a
+ * oferta não tinha a que plano apontar, e não havia como dizer ao produto QUAL
+ * plano liberar numa compra.
+ *
+ * O preço vai para `plan_prices` com vigência, e não para uma coluna em
+ * `plans`: trocar o preço não pode reescrever o faturamento do trimestre
+ * passado. Linha nova só entra quando o valor realmente mudou.
+ */
+async function guardarPlanos(
+  productId: string,
+  declarados: PlanoDeclarado[] | undefined,
+): Promise<number> {
+  if (!Array.isArray(declarados) || declarados.length === 0) return 0;
+
+  let gravados = 0;
+
+  for (const plano of declarados) {
+    const code = (plano.code ?? plano.id ?? '').trim();
+    if (!code) continue;
+
+    const nome = plano.name ?? plano.label ?? code;
+    const limites: Record<string, unknown> = {};
+    if (plano.instancias_extras != null) limites.instancias_extras = plano.instancias_extras;
+    if (plano.checkout_url) limites.checkout_url = plano.checkout_url;
+
+    const { error } = await supabaseService.from('plans').upsert(
+      {
+        product_id: productId,
+        code,
+        name: nome,
+        limits_json: limites,
+        active: true,
+      },
+      { onConflict: 'product_id,code' },
+    );
+    if (error) {
+      console.error(`[handshake] plano ${code}: ${error.message}`);
+      continue;
+    }
+    gravados++;
+
+    const centavos = plano.preco_centavos ?? plano.price_cents;
+    if (centavos == null) continue;
+
+    const intervalo = plano.interval === 'year' || plano.interval === 'one_time' ? plano.interval : 'month';
+
+    const { data: vigente } = await supabaseService
+      .from('plan_prices')
+      .select('id, price_cents')
+      .eq('product_id', productId)
+      .eq('plan_code', code)
+      .eq('interval', intervalo)
+      .is('effective_to', null)
+      .maybeSingle();
+
+    const atual = vigente as { id: string; price_cents: number } | null;
+    if (atual?.price_cents === centavos) continue;
+
+    const hoje = new Date().toISOString().slice(0, 10);
+
+    // Fecha a vigência anterior antes de abrir a nova: duas linhas abertas para
+    // o mesmo plano fariam o MRR contar o preço duas vezes.
+    if (atual) {
+      await supabaseService.from('plan_prices').update({ effective_to: hoje }).eq('id', atual.id);
+    }
+
+    await supabaseService.from('plan_prices').upsert(
+      {
+        product_id: productId,
+        plan_code: code,
+        interval: intervalo,
+        price_cents: centavos,
+        effective_from: hoje,
+      },
+      { onConflict: 'product_id,plan_code,interval,effective_from' },
+    );
+  }
+
+  return gravados;
 }

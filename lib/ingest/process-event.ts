@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { emailValido, normalizarEmail } from '@/lib/identity/normalize';
 import { entregarEvento } from '@/lib/ingest/entregar-ao-produto';
+import { enfileirarEmailsDoEvento } from '@/lib/email/disparo';
 
 /**
  * Processa um evento já gravado: resolve o cliente e registra o pagamento.
@@ -10,6 +11,30 @@ import { entregarEvento } from '@/lib/ingest/entregar-ao-produto';
  * tolerância de centavos, instâncias aditivas sobre uma base, desktop_valid_until)
  * e continua morando lá. O Cuscuz registra e, na fase seguinte, entrega.
  */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * O `?ref=` do gateway só vira `external_user_id` se tiver a FORMA do id do
+ * produto.
+ *
+ * O ZapTurboMax põe o `profiles.id` no `?ref=` do checkout, e foi daí que veio
+ * a suposição de que todo `ref` é um id de usuário. Não é: a Cakto preenche o
+ * parâmetro com o que estiver no link, e as compras do ZapFlows chegaram com
+ * códigos curtos de rastreio (`8JQVEJ7`). Gravados como `external_user_id`,
+ * eles produziam uma conta que parece ligada ao produto e não está — qualquer
+ * escrita no conector (`/v1/users/8JQVEJ7/plan`) responderia "conta não
+ * encontrada", e o roteamento por refId passaria a casar com rastreio de
+ * marketing.
+ *
+ * NULL é melhor que um palpite: conta sem id externo é um estado que a
+ * sincronização resolve na próxima rodada, com o id verdadeiro.
+ */
+function refUtilComoIdDeUsuario(ref: string | null, formato: string): string | null {
+  if (!ref) return null;
+  if (formato === 'any') return ref;
+  return UUID.test(ref) ? ref : null;
+}
 
 /** Status do pagamento por tipo de evento. null = evento sem pagamento. */
 const STATUS_POR_EVENTO: Record<string, string | null> = {
@@ -75,6 +100,27 @@ export async function processarEvento(eventoId: string): Promise<void> {
      */
     const entrega = await entregarEvento(ev.id);
 
+    /*
+     * Enfileira o e-mail DEPOIS da entrega e fora do try principal.
+     *
+     * Fora porque uma falha no e-mail não pode desfazer um pagamento já
+     * registrado nem fazer o cron reprocessar a entrega — o pior caso vira
+     * "cliente liberado sem receber o aviso", que se conserta com uma
+     * drenagem, e não "cobrança reprocessada", que não se conserta.
+     *
+     * Depois porque a boas-vindas costuma depender do que a entrega criou.
+     */
+    let avisoEmail: string | null = null;
+    try {
+      const fila = await enfileirarEmailsDoEvento(ev.id, {
+        senhaInicial: entrega.entregue ? (entrega.senhaInicial ?? null) : null,
+      });
+      if (fila.enfileirados === 0 && fila.motivos.length > 0) avisoEmail = fila.motivos[0]!;
+    } catch (e) {
+      avisoEmail = e instanceof Error ? e.message : String(e);
+      console.error('[ingest] falha ao enfileirar e-mail:', avisoEmail);
+    }
+
     await supabaseService
       .from('billing_events')
       .update({
@@ -84,6 +130,12 @@ export async function processarEvento(eventoId: string): Promise<void> {
         routing_reason: entrega.entregue
           ? `entregue ao produto (${entrega.via})${entrega.detalhe ? `: ${entrega.detalhe}` : ''}`
           : `não entregue: ${entrega.motivo}`,
+        // Registra o destino da entrega como fato: é o que impede uma
+        // reatribuição posterior de reescrever um dono que já recebeu escrita.
+        ...(entrega.entregue
+          ? { delivered_at: new Date().toISOString(), delivered_product_id: ev.product_id }
+          : {}),
+        ...(avisoEmail ? { process_error: `e-mail: ${avisoEmail}` } : {}),
       })
       .eq('id', ev.id);
   } catch (e) {
@@ -117,13 +169,21 @@ async function contarTentativas(id: string): Promise<number> {
  * tratar qualquer id do produto como global seria erro na mesma família.
  */
 async function resolverCliente(ev: EventoRow & { product_id: string }): Promise<string | null> {
+  const { data: prod } = await supabaseService
+    .from('products')
+    .select('external_user_id_format')
+    .eq('id', ev.product_id)
+    .maybeSingle();
+  const formato = (prod as { external_user_id_format: string } | null)?.external_user_id_format ?? 'uuid';
+  const refComoId = refUtilComoIdDeUsuario(ev.ref_id, formato);
+
   // 1. refId casando com uma conta já conhecida daquele produto
-  if (ev.ref_id) {
+  if (refComoId) {
     const { data } = await supabaseService
       .from('product_accounts')
       .select('customer_id')
       .eq('product_id', ev.product_id)
-      .eq('external_user_id', ev.ref_id)
+      .eq('external_user_id', refComoId)
       .maybeSingle();
     const conta = data as { customer_id: string | null } | null;
     if (conta?.customer_id) return conta.customer_id;
@@ -173,12 +233,18 @@ async function resolverCliente(ev: EventoRow & { product_id: string }): Promise<
   if (!customerId) return null;
 
   // 3. vincula a conta do produto, sem inventar o external_user_id quando ele
-  //    não veio: conta órfã é um estado legítimo até a sincronização preencher.
+  //    não veio nem serve: conta órfã é um estado legítimo até a sincronização
+  //    preencher com o id de verdade.
   await supabaseService.from('product_accounts').upsert(
     {
       product_id: ev.product_id,
       customer_id: customerId,
-      external_user_id: ev.ref_id,
+      /*
+       * Só entra na linha quando tem valor. Mandar `null` aqui apagaria o id
+       * verdadeiro que a sincronização já tinha preenchido — o upsert reescreve
+       * toda coluna que ele recebe, e a maioria dos eventos chega sem ref útil.
+       */
+      ...(refComoId ? { external_user_id: refComoId } : {}),
       email_raw: ev.customer_email,
       email_normalized: email,
       full_name: ev.customer_name,

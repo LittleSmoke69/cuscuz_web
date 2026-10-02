@@ -15,6 +15,18 @@
 -- o envio degrada para o padrão em vez de quebrar.
 -- =====================================================
 
+/*
+ * Transação explícita por causa do `ON COMMIT DROP` abaixo.
+ *
+ * O SQL Editor do Supabase roda o arquivo inteiro como UMA transação, então
+ * sem isto funcionava lá e só lá: com `psql -f`, que é autocommit, a tabela
+ * temporária é descartada no commit implícito do próprio CREATE e o INSERT
+ * seguinte falha com "relation _tpl does not exist". Como `psql -f` é o
+ * caminho de recuperação de desastre, uma migration que só roda pela interface
+ * web é uma migration que não roda quando mais importa.
+ */
+BEGIN;
+
 CREATE TEMP TABLE _tpl (
   key text, name text, description text, variables text[],
   subject text, body_html text, toggleable boolean,
@@ -203,5 +215,7 @@ UPDATE email_templates SET toggleable = false WHERE key = 'password_reset';
 
 INSERT INTO schema_migrations (version, name) VALUES ('0012', 'templates_por_produto')
 ON CONFLICT (version) DO NOTHING;
+
+COMMIT;
 
 NOTIFY pgrst, 'reload schema';

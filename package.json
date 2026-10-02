@@ -16,7 +16,9 @@
     "smoke:cache": "tsx scripts/smoke-cache.ts",
     "smoke:seguranca": "tsx scripts/smoke-seguranca.ts",
     "varre:bundle": "bash scripts/varre-bundle.sh",
-    "clean": "rm -rf .next node_modules/.cache"
+    "clean": "rm -rf .next node_modules/.cache",
+    "importa:smtp": "tsx scripts/importa-smtp-do-ztm.ts",
+    "repara:roteamento": "tsx scripts/repara-roteamento.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.81.1",

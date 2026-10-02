@@ -25,10 +25,31 @@ import { comCache, invalidar, TTL } from '@/lib/cache/memoria';
 
 export type StatusRoteamento = 'routed' | 'unrouted' | 'ambiguous';
 
+/**
+ * Regras de atribuição, da mais forte para a mais fraca.
+ *
+ * A ordem é o que torna a correção possível: aprender uma oferta PODE
+ * sobrescrever o que `email` ou `gateway_unico` decidiram, porque a oferta é um
+ * sinal mais forte — e NÃO pode sobrescrever `manual`, porque ali alguém olhou
+ * e decidiu. Sem registrar qual regra decidiu, a única alternativa seria ou não
+ * corrigir nada (foi o que aconteceu) ou corrigir tudo, inclusive o que uma
+ * pessoa havia atribuído à mão.
+ */
+export const FORCA_DA_REGRA = {
+  manual: 100,
+  oferta: 80,
+  ref: 60,
+  email: 40,
+  gateway_unico: 20,
+} as const;
+
+export type RegraRoteamento = keyof typeof FORCA_DA_REGRA;
+
 export interface Roteamento {
   productId: string | null;
   status: StatusRoteamento;
   motivo: string;
+  regra?: RegraRoteamento | null;
   offerId?: string | null;
 }
 
@@ -57,6 +78,7 @@ export async function rotearEvento(params: {
         productId: oferta.product_id,
         status: 'routed',
         motivo: `oferta ${params.externalOfferId} mapeada`,
+        regra: 'oferta',
         offerId: oferta.id,
       };
     }
@@ -75,7 +97,12 @@ export async function rotearEvento(params: {
     const contas = (data ?? []) as { product_id: string }[];
     const distintos = [...new Set(contas.map((c) => c.product_id))];
     if (distintos.length === 1) {
-      return { productId: distintos[0]!, status: 'routed', motivo: 'refId de conta conhecida' };
+      return {
+        productId: distintos[0]!,
+        status: 'routed',
+        motivo: 'refId de conta conhecida',
+        regra: 'ref',
+      };
     }
   }
 
@@ -89,7 +116,12 @@ export async function rotearEvento(params: {
 
     const distintos = [...new Set(((data ?? []) as { product_id: string }[]).map((c) => c.product_id))];
     if (distintos.length === 1) {
-      return { productId: distintos[0]!, status: 'routed', motivo: 'e-mail de cliente conhecido' };
+      return {
+        productId: distintos[0]!,
+        status: 'routed',
+        motivo: 'e-mail de cliente conhecido',
+        regra: 'email',
+      };
     }
     if (distintos.length > 1) {
       // O mesmo e-mail em dois produtos é comum (é a base da identidade
@@ -136,6 +168,7 @@ export async function rotearEvento(params: {
       productId: candidatos[0]!.id,
       status: 'routed',
       motivo: `único produto que usa ${gatewaySlug}`,
+      regra: 'gateway_unico',
     };
   }
 
@@ -150,17 +183,38 @@ export async function rotearEvento(params: {
 }
 
 /**
- * Atribui um evento sem dono a um produto e APRENDE a oferta.
+ * Atribui um evento a um produto e APRENDE a oferta.
  *
  * O "aprender" é o ponto: sem isso, cada evento da mesma oferta nova exigiria
  * uma atribuição manual. Com isso, atribuir uma vez resolve a oferta para
- * sempre — e os eventos pendentes dela são reprocessados junto.
+ * sempre — e os eventos dela são reclassificados junto.
+ *
+ * A versão anterior só reclassificava eventos que ainda estavam SEM dono
+ * (`.neq('routing_status','routed')`), e foi exatamente isso que deixou um
+ * evento da oferta `zwomhe2` (ZapFlows) preso no ZapTurboMax: ele chegou antes
+ * de a oferta existir, foi roteado pela regra fraca "e-mail de cliente
+ * conhecido" — o cliente tinha conta no ZTM — e, quando a oferta foi aprendida,
+ * ficou de fora da correção por já estar `routed`.
+ *
+ * Agora a decisão é por FORÇA da regra, não por status:
+ *
+ *   - regra mais fraca que `oferta` (email, ref, gateway_unico, ou desconhecida
+ *     em evento anterior a 0015) → corrige;
+ *   - `manual` → nunca mexe, alguém olhou e decidiu;
+ *   - já ENTREGUE a outro produto → não reescreve; abre divergência, porque o
+ *     banco não pode afirmar um dono que contradiz o que já foi escrito lá fora.
  */
 export async function atribuirEvento(params: {
   eventoId: string;
   productId: string;
   aprenderOferta: boolean;
-}): Promise<{ atribuidos: number; ofertaAprendida: string | null }> {
+  planCode?: string | null;
+}): Promise<{
+  atribuidos: number;
+  ofertaAprendida: string | null;
+  corrigidos: { id: string; de: string | null; regra: string | null }[];
+  conflitos: { id: string; entregueA: string }[];
+}> {
   const { data } = await supabaseService
     .from('billing_events')
     .select('id, gateway_id, external_offer_id')
@@ -179,31 +233,127 @@ export async function atribuirEvento(params: {
         gateway_id: ev.gateway_id,
         external_offer_id: ev.external_offer_id,
         origem: 'aprendida',
+        ...(params.planCode ? { plan_code: params.planCode } : {}),
       },
       { onConflict: 'gateway_id,external_offer_id' },
     );
     ofertaAprendida = ev.external_offer_id;
   }
 
-  // Atribui este evento e, se a oferta foi aprendida, todos os outros dela que
-  // estavam na mesma situação.
-  const alvo = supabaseService
+  // ── Sem oferta aprendida: só este evento, e ele passa a ser `manual` ──────
+  if (!ofertaAprendida) {
+    const { error } = await supabaseService
+      .from('billing_events')
+      .update({
+        product_id: params.productId,
+        routing_status: 'routed',
+        routing_rule: 'manual',
+        routing_reason: 'atribuído manualmente',
+        processed_at: null,
+      })
+      .eq('id', ev.id);
+    if (error) throw new Error(error.message);
+    return { atribuidos: 1, ofertaAprendida: null, corrigidos: [], conflitos: [] };
+  }
+
+  // ── Com oferta aprendida: todos os eventos dela entram na revisão ─────────
+  const { data: irmaos, error: erroLeitura } = await supabaseService
+    .from('billing_events')
+    .select('id, product_id, routing_rule, routing_status, delivered_at, delivered_product_id')
+    .eq('gateway_id', ev.gateway_id)
+    .eq('external_offer_id', ofertaAprendida);
+
+  if (erroLeitura) throw new Error(erroLeitura.message);
+
+  type Irmao = {
+    id: string;
+    product_id: string | null;
+    routing_rule: RegraRoteamento | null;
+    routing_status: StatusRoteamento;
+    delivered_at: string | null;
+    delivered_product_id: string | null;
+  };
+
+  const aAtribuir: string[] = [];
+  const corrigidos: { id: string; de: string | null; regra: string | null }[] = [];
+  const conflitos: { id: string; entregueA: string }[] = [];
+
+  for (const linha of (irmaos ?? []) as Irmao[]) {
+    if (linha.product_id === params.productId) continue; // já certo
+
+    // Atribuição humana vence a aprendizagem automática, sempre. Se a pessoa
+    // atribuiu a outro produto, é ela que sabe — e sobrescrever faria o painel
+    // desfazer em silêncio uma decisão tomada na tela.
+    if (linha.routing_rule === 'manual' && linha.id !== ev.id) continue;
+
+    // Entrega já feita a outro produto: o mundo lá fora não volta atrás.
+    if (linha.delivered_at && linha.delivered_product_id && linha.delivered_product_id !== params.productId) {
+      conflitos.push({ id: linha.id, entregueA: linha.delivered_product_id });
+      continue;
+    }
+
+    const forcaAtual = linha.routing_rule ? FORCA_DA_REGRA[linha.routing_rule] : 0;
+    if (linha.id !== ev.id && forcaAtual > FORCA_DA_REGRA.oferta) continue;
+
+    aAtribuir.push(linha.id);
+    if (linha.product_id) corrigidos.push({ id: linha.id, de: linha.product_id, regra: linha.routing_rule });
+  }
+
+  if (aAtribuir.length === 0) {
+    return { atribuidos: 0, ofertaAprendida, corrigidos: [], conflitos };
+  }
+
+  const { data: afetados, error } = await supabaseService
     .from('billing_events')
     .update({
       product_id: params.productId,
       routing_status: 'routed',
-      routing_reason: ofertaAprendida ? 'oferta atribuída manualmente' : 'atribuído manualmente',
-      processed_at: null, // volta para a fila: agora tem a quem pertencer
+      routing_rule: 'oferta',
+      routing_reason: `oferta ${ofertaAprendida} atribuída manualmente`,
+      processed_at: null, // volta para a fila: o dono mudou, o processamento também
     })
-    .neq('routing_status', 'routed');
-
-  const { data: afetados, error } = ofertaAprendida
-    ? await alvo.eq('gateway_id', ev.gateway_id).eq('external_offer_id', ofertaAprendida).select('id')
-    : await alvo.eq('id', ev.id).select('id');
+    .in('id', aAtribuir)
+    .select('id');
 
   if (error) throw new Error(error.message);
 
-  return { atribuidos: (afetados ?? []).length, ofertaAprendida };
+  // Reatribuição que tira receita de um produto e dá a outro não pode passar
+  // despercebida: o pagamento já gravado continua apontando para o dono antigo
+  // até o reprocessamento rodar, e alguém precisa poder conferir.
+  if (corrigidos.length > 0) {
+    await supabaseService
+      .from('drift_findings')
+      .upsert(
+        corrigidos.map((c) => ({
+          product_id: params.productId,
+          kind: 'offer_product_mismatch',
+          severity: 'warn',
+          // `fingerprint` é UNIQUE por produto: reatribuir a mesma oferta de
+          // novo atualiza a mesma linha em vez de encher a tela de repetições.
+          fingerprint: `offer_product_mismatch:${c.id}`,
+          cuscuz_json: {
+            evento: c.id,
+            oferta: ofertaAprendida,
+            produto_novo: params.productId,
+            explicacao:
+              'Evento roteado por regra mais fraca e corrigido quando a oferta foi mapeada. Confira o pagamento associado, que ainda aponta para o dono anterior até o reprocessamento.',
+          },
+          product_json: { produto_anterior: c.de, regra_anterior: c.regra },
+        })),
+        { onConflict: 'product_id,fingerprint' },
+      )
+      .then(
+        () => {},
+        () => {}, // registrar divergência não pode travar a correção em si
+      );
+  }
+
+  return {
+    atribuidos: (afetados ?? []).length,
+    ofertaAprendida,
+    corrigidos,
+    conflitos,
+  };
 }
 
 /**
