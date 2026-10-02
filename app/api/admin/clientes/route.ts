@@ -100,6 +100,12 @@ export async function GET(req: NextRequest) {
             vencida,
             period_end: a.period_end,
             external_user_id: a.external_user_id,
+            /*
+             * Ter a linha não é ter a conta. A compra cria o vínculo com o
+             * produto antes de existir usuário do outro lado; só o id do
+             * produto confirma que a conta foi criada lá.
+             */
+            tem_conta: Boolean(a.external_user_id),
           };
         });
 
@@ -114,10 +120,10 @@ export async function GET(req: NextRequest) {
         };
       })
       .filter((c) => {
-        if (comProduto && !c.tags.some((t) => t.produto === comProduto)) return false;
+        if (comProduto && !c.tags.some((t) => t.produto === comProduto && t.tem_conta)) return false;
         // Para "quem ainda NÃO tem", o cliente precisa ter alguma outra conta —
         // senão a lista traria gente que não é cliente de nada.
-        if (semProduto && (c.tags.length === 0 || c.tags.some((t) => t.produto === semProduto))) return false;
+        if (semProduto && (c.tags.length === 0 || c.tags.some((t) => t.produto === semProduto && t.tem_conta))) return false;
         if (situacao === 'ativo' && !c.tem_assinatura_ativa) return false;
         if (situacao === 'inativo' && c.tem_assinatura_ativa) return false;
         if (situacao === 'sem_assinatura' && c.tags.some((t) => t.plano)) return false;

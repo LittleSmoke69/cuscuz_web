@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Plus, Search, UserCog } from 'lucide-react';
+import { KeyRound, Plus, Search, ShieldCheck, UserCog } from 'lucide-react';
 import { shellInput, shellLabel, shellPanel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
 
 interface Tag {
@@ -12,6 +12,8 @@ interface Tag {
   vencida: boolean;
   period_end: string | null;
   external_user_id: string | null;
+  /** Só o id do produto confirma a conta; a compra cria o vínculo antes dela. */
+  tem_conta: boolean;
 }
 
 interface Cliente {
@@ -37,7 +39,21 @@ interface Produto {
   planos: Plano[];
 }
 
-type Acao = 'senha' | 'plano' | 'criar';
+type Acao = 'senha' | 'plano' | 'criar' | 'verificar';
+
+interface Verificacao {
+  produto: string;
+  nome: string;
+  situacao: 'confirmada' | 'sem_conta' | 'nao_verificavel' | 'erro';
+  detalhe: string;
+}
+
+const ROTULO_SITUACAO: Record<Verificacao['situacao'], string> = {
+  confirmada: 'Tem conta',
+  sem_conta: 'Sem conta',
+  nao_verificavel: 'Não verificável',
+  erro: 'Falha ao consultar',
+};
 
 const data = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
@@ -61,8 +77,9 @@ export default function ClientesView() {
   const [ocupado, setOcupado] = useState(false);
   const [senhaGerada, setSenhaGerada] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [verificacao, setVerificacao] = useState<Verificacao[] | null>(null);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (): Promise<Cliente[] | null> => {
     const p = new URLSearchParams();
     if (q.trim()) p.set('q', q.trim());
     if (produto) p.set('produto', produto);
@@ -75,11 +92,12 @@ export default function ClientesView() {
       data?: { clientes: Cliente[]; produtos: Produto[]; ve_pii: boolean };
       error?: string;
     };
-    if (!json.ok || !json.data) { setErro(json.error || 'Falha ao carregar'); return; }
+    if (!json.ok || !json.data) { setErro(json.error || 'Falha ao carregar'); return null; }
     setClientes(json.data.clientes);
     setProdutos(json.data.produtos);
     setVePii(json.data.ve_pii);
     setErro(null);
+    return json.data.clientes;
   }, [q, produto, sem, situacao]);
 
   useEffect(() => {
@@ -101,6 +119,44 @@ export default function ClientesView() {
   const mexeNoPlano = (slug: string) => trocaPlano(slug) || podeNoProduto(slug, 'account.activate_plan');
   const planosDe = (slug: string) => produtos.find((x) => x.slug === slug)?.planos ?? [];
 
+  /*
+   * Conta é o que o produto confirmou, não o vínculo. Quem comprou e ficou sem
+   * acesso tem o vínculo (a compra o cria) sem a conta — e é exatamente esse
+   * cliente que precisa do "Dar acesso".
+   */
+  const temConta = (c: Cliente, slug: string) => c.tags.some((t) => t.produto === slug && t.tem_conta);
+  const comConta = (c: Cliente) => produtos.filter((p) => temConta(c, p.slug));
+  const semConta = (c: Cliente) => produtos.filter((p) => !temConta(c, p.slug));
+
+  async function verificar(c: Cliente) {
+    setAberto(c);
+    setAcao('verificar');
+    setVerificacao(null);
+    setSenhaGerada(null);
+    setAviso(null);
+    setErro(null);
+    setOcupado(true);
+    try {
+      const res = await fetch(`/api/admin/clientes/${c.id}/verificar`, { method: 'POST' });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { produtos: Verificacao[] };
+        error?: string;
+      };
+      if (!json.ok || !json.data) throw new Error(json.error || 'Falha ao verificar');
+      setVerificacao(json.data.produtos);
+      // A verificação atualiza o espelho; a lista — e o cliente aberto, de onde
+      // sai o "Dar acesso" — têm que refletir o que ela achou.
+      const lista = await carregar();
+      const atualizado = lista?.find((x) => x.id === c.id);
+      if (atualizado) setAberto(atualizado);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao verificar');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   function abrir(c: Cliente, a: Acao) {
     setAberto(c);
     setAcao(a);
@@ -109,7 +165,7 @@ export default function ClientesView() {
     setErro(null);
     setPlano('');
     setValidade('');
-    setAlvo(a === 'criar' ? (produtos.find((p) => !c.tags.some((t) => t.produto === p.slug))?.slug ?? '') : (c.tags[0]?.produto ?? ''));
+    setAlvo((a === 'criar' ? semConta(c) : comConta(c))[0]?.slug ?? '');
   }
 
   async function executar(e: React.FormEvent) {
@@ -222,9 +278,15 @@ export default function ClientesView() {
                       {c.tags.map((t) => (
                         <span
                           key={t.produto}
-                          title={`${t.plano ?? 'sem plano'}${t.period_end ? ` · até ${data(t.period_end)}` : ''}`}
+                          title={
+                            t.tem_conta
+                              ? `${t.plano ?? 'sem plano'}${t.period_end ? ` · até ${data(t.period_end)}` : ''}`
+                              : 'Comprou ou foi vinculado, mas o produto não tem conta com este e-mail. Use "Dar acesso".'
+                          }
                           className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
-                            t.ativo
+                            !t.tem_conta
+                              ? 'border border-dashed border-[var(--card-border)] text-cz-warn'
+                              : t.ativo
                               ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
                               : t.vencida
                                 ? 'bg-surface-hover text-cz-warn'
@@ -232,32 +294,38 @@ export default function ClientesView() {
                           }`}
                         >
                           {t.nome}
-                          {t.plano && ` · ${t.plano}`}
-                          {t.vencida && ' · vencido'}
+                          {!t.tem_conta && ' · sem conta'}
+                          {t.tem_conta && t.plano && ` · ${t.plano}`}
+                          {t.tem_conta && t.vencida && ' · vencido'}
                         </span>
                       ))}
                     </div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1.5">
-                      {c.tags.length > 0 && (
+                      {comConta(c).length > 0 && (
                         <button type="button" onClick={() => abrir(c, 'senha')}
                           className="rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs transition hover:bg-surface-hover">
                           <KeyRound size={12} className="mr-1 inline" aria-hidden /> Senha
                         </button>
                       )}
-                      {c.tags.some((t) => mexeNoPlano(t.produto)) && (
+                      {c.tags.some((t) => t.tem_conta && mexeNoPlano(t.produto)) && (
                         <button type="button" onClick={() => abrir(c, 'plano')}
                           className="rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs transition hover:bg-surface-hover">
                           <UserCog size={12} className="mr-1 inline" aria-hidden /> Plano
                         </button>
                       )}
-                      {produtos.some((p) => !c.tags.some((t) => t.produto === p.slug)) && (
+                      {semConta(c).length > 0 && (
                         <button type="button" onClick={() => abrir(c, 'criar')}
                           className="rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs transition hover:bg-surface-hover">
                           <Plus size={12} className="mr-1 inline" aria-hidden /> Dar acesso
                         </button>
                       )}
+                      <button type="button" onClick={() => void verificar(c)}
+                        title="Consulta cada SaaS e confirma se este e-mail tem conta lá"
+                        className="rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs transition hover:bg-surface-hover">
+                        <ShieldCheck size={12} className="mr-1 inline" aria-hidden /> Verificar
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -274,11 +342,57 @@ export default function ClientesView() {
           <div className="w-full max-w-md rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2 className="text-lg font-semibold">
-              {acao === 'senha' ? 'Trocar senha' : acao === 'plano' ? 'Trocar plano' : 'Dar acesso'}
+              {acao === 'senha'
+                ? 'Trocar senha'
+                : acao === 'plano'
+                  ? 'Trocar plano'
+                  : acao === 'verificar'
+                    ? 'Contas nos SaaS'
+                    : 'Dar acesso'}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">{aberto.nome || aberto.email}</p>
 
-            {senhaGerada ? (
+            {acao === 'verificar' ? (
+              <div className="mt-5 space-y-4">
+                {ocupado && <p className="text-sm text-muted-foreground">Consultando os produtos…</p>}
+                {erro && <p className="text-sm text-cz-danger">{erro}</p>}
+                {verificacao && (
+                  <ul className="space-y-2">
+                    {verificacao.map((v) => (
+                      <li key={v.produto}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-[var(--card-border)] px-3 py-2">
+                        <div>
+                          <span className="text-sm font-medium">{v.nome}</span>
+                          <span className="block text-xs text-muted-foreground">{v.detalhe}</span>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
+                          v.situacao === 'confirmada'
+                            ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
+                            : v.situacao === 'sem_conta'
+                              ? 'bg-surface-hover text-cz-warn'
+                              : v.situacao === 'erro'
+                                ? 'bg-surface-hover text-cz-danger'
+                                : 'bg-surface-hover text-muted-foreground'
+                        }`}>
+                          {ROTULO_SITUACAO[v.situacao]}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex gap-2">
+                  {verificacao?.some((v) => v.situacao === 'sem_conta') && semConta(aberto).length > 0 && (
+                    <button type="button" disabled={ocupado} onClick={() => abrir(aberto, 'criar')}
+                      className={shellPrimaryButton}>
+                      Dar acesso
+                    </button>
+                  )}
+                  <button type="button" disabled={ocupado} onClick={() => setAberto(null)} className={shellSecondaryButton}>
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            ) : senhaGerada ? (
               <div className="mt-5 space-y-4">
                 {aviso && <p className="text-sm text-cz-warn">{aviso}</p>}
                 <p className="text-sm leading-relaxed text-muted">
@@ -299,10 +413,7 @@ export default function ClientesView() {
                   <label htmlFor="alvo" className={shellLabel}>Produto</label>
                   <select id="alvo" value={alvo} onChange={(e) => setAlvo(e.target.value)} required className={shellInput}>
                     <option value="">Escolha…</option>
-                    {(acao === 'criar'
-                      ? produtos.filter((p) => !aberto.tags.some((t) => t.produto === p.slug))
-                      : produtos.filter((p) => aberto.tags.some((t) => t.produto === p.slug))
-                    ).map((p) => (
+                    {(acao === 'criar' ? semConta(aberto) : comConta(aberto)).map((p) => (
                       <option key={p.slug} value={p.slug}>{p.name}</option>
                     ))}
                   </select>
