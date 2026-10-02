@@ -32,6 +32,19 @@ export const EVENTOS: EventoDisparador[] = [
     explicacao: 'O pagamento não passou.',
     convertePor: ['purchase_approved'],
   },
+  /*
+   * Pedido de reembolso ≠ reembolso. Entre um e outro existe uma janela em que
+   * o cliente ainda é cliente e a conta continua ativa — é a única chance de
+   * entender o que deu errado antes de o dinheiro voltar. Tratar os dois como o
+   * mesmo evento perderia essa janela, e foi o que aconteceu: um pedido chegou
+   * e nenhum template o reconhecia.
+   */
+  {
+    valor: 'refund_requested',
+    rotulo: 'Reembolso solicitado',
+    explicacao: 'O cliente pediu o dinheiro de volta e o valor ainda não foi devolvido.',
+    convertePor: ['subscription_renewed', 'purchase_approved'],
+  },
   { valor: 'refund', rotulo: 'Reembolso', explicacao: 'O valor foi devolvido — momento de reengajar.' },
   { valor: 'chargeback', rotulo: 'Chargeback', explicacao: 'Contestação no cartão.' },
   {
@@ -60,6 +73,7 @@ export function rotuloDoEvento(valor: string): string {
 
 /** Variáveis disponíveis no assunto e no corpo das campanhas. */
 export const VARIAVEIS = [
+  { nome: '{{Motivo}}', descricao: 'O que o cliente escreveu ao pedir reembolso. Só existe em "Reembolso solicitado".' },
   { nome: 'Nome', descricao: 'Nome completo do cliente' },
   { nome: 'PrimeiroNome', descricao: 'Primeiro nome do cliente' },
   { nome: 'Email', descricao: 'E-mail do cliente' },

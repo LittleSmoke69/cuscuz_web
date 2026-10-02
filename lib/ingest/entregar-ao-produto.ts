@@ -35,6 +35,25 @@ const EVENTOS_DE_LIBERACAO = new Set([
   'subscription_renewed',
 ]);
 
+/**
+ * Eventos que TIRAM o acesso.
+ *
+ * `refund_requested` entra junto com o reembolso consumado de propósito: na
+ * Cakto, entre pedir e sair o dinheiro passam dias, e é justamente nesses dias
+ * que o acesso continuava valendo. Se o pedido for negado, a reativação é um
+ * clique — enquanto o inverso, descobrir semanas depois que alguém usou o
+ * produto inteiro de graça, não tem conserto.
+ *
+ * `subscription_canceled` fica de FORA: cancelar é não renovar, e o período já
+ * pago continua valendo. Cortar ali seria tirar o que o cliente comprou e
+ * transformar um cancelamento educado em pedido de reembolso.
+ */
+const EVENTOS_DE_REVOGACAO = new Set([
+  'refund_requested',
+  'refund',
+  'chargeback',
+]);
+
 interface ProdutoEntrega {
   id: string;
   slug: string;
@@ -116,6 +135,24 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
      * suficiente.
      */
     if (!capacidades.includes('billing_apply')) {
+      /*
+       * Revogação vem antes da liberação porque os dois caminhos olham eventos
+       * diferentes, e o de baixo recusaria um reembolso com "não libera
+       * acesso" — que era, literalmente, o que acontecia: o reembolso chegava,
+       * virava linha no armazém e o acesso seguia de pé até alguém desativar a
+       * conta à mão no admin do produto.
+       */
+      if (EVENTOS_DE_REVOGACAO.has(evento.event_type)) {
+        if (!capacidades.includes('account.set_active')) {
+          return { entregue: false, motivo: `${evento.event_type}: produto não declara account.set_active` };
+        }
+        return revogarPorConta({
+          produto,
+          eventoId,
+          eventType: evento.event_type,
+        });
+      }
+
       if (capacidades.includes('account.create')) {
         return entregarPorConta({
           produto,

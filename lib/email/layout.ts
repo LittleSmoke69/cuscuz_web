@@ -86,11 +86,25 @@ export function montarLayout(marca: Marca, corpoHtml: string, opts?: { unsubscri
 </div>`;
 }
 
-/** Substitui {{Variavel}}. Mesmo formato do ZapTurboMax, para os textos portarem sem ajuste. */
+/**
+ * Substitui {{Variavel}}. Mesmo formato do ZapTurboMax, para os textos portarem
+ * sem ajuste — com uma diferença: o VALOR é escapado.
+ *
+ * O template é HTML escrito por quem administra o painel; o valor não é. `Nome`
+ * e `Email` vêm do formulário de checkout do gateway, e `Motivo` é o texto
+ * livre que o cliente digita ao pedir reembolso. Sem escapar, qualquer um deles
+ * injeta markup no corpo: um `<a href>` dentro do e-mail que o próprio sistema
+ * assina, ou uma tag que rompe o layout e some com o resto da mensagem.
+ *
+ * Escapar o valor não limita o template: a marcação dele continua intacta,
+ * porque ela não passa por aqui — só os valores passam. E `{{Url}}` dentro de
+ * um href continua funcionando, porque `&amp;` é a forma correta de escrever
+ * `&` em atributo HTML.
+ */
 export function aplicarVariaveis(texto: string, vars: Record<string, string>): string {
   let out = texto;
   for (const [nome, valor] of Object.entries(vars)) {
-    out = out.split(`{{${nome}}}`).join(valor ?? '');
+    out = out.split(`{{${nome}}}`).join(escaparHtml(valor ?? ''));
   }
   return out;
 }

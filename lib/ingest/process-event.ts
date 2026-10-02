@@ -41,6 +41,13 @@ const STATUS_POR_EVENTO: Record<string, string | null> = {
   purchase_approved: 'paid',
   subscription_created: 'paid',
   subscription_renewed: 'paid',
+  /*
+   * Explícito, e não ausente por esquecimento: pedir reembolso não devolve
+   * dinheiro. Marcar o pagamento como `refunded` aqui tiraria a venda do
+   * faturamento no instante do pedido — e um pedido negado nunca a traria de
+   * volta. O status muda quando chegar o `refund`.
+   */
+  refund_requested: null,
   refund: 'refunded',
   chargeback: 'chargedback',
   purchase_refused: 'refused',

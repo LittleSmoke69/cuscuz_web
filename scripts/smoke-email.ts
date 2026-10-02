@@ -120,5 +120,32 @@ check('atraso conhecido tem rótulo', rotuloDoAtraso(1440) === '1 dia depois');
 check('atraso arbitrário também', rotuloDoAtraso(90) === '2 h depois', rotuloDoAtraso(90));
 check('variáveis de campanha documentadas', VARIAVEIS.length >= 12);
 
+// ─── Escape das variáveis ──────────────────────────────────────────────
+//
+// `Nome` vem do formulário de checkout do gateway e `Motivo` é o texto livre
+// que o cliente digita ao pedir reembolso: os dois são escritos por ele e caem
+// dentro de um HTML que o sistema assina. Sem escapar, um `<a href>` posto no
+// nome vira um link legítimo num e-mail nosso — e o destinatário não tem como
+// distinguir.
+const injecao = '<script>alert(1)</script><a href="http://golpe">clique</a>';
+const saida = aplicarVariaveis('<p>Olá, {{Nome}}!</p>', { Nome: injecao });
+
+check('valor com tag NAO vira markup', !saida.includes('<script>') && !saida.includes('<a href'));
+check('valor escapado continua legivel', saida.includes('&lt;script&gt;'));
+check('o HTML DO TEMPLATE continua intacto', saida.startsWith('<p>') && saida.endsWith('</p>'));
+
+check('& em URL vira &amp; dentro do href',
+  aplicarVariaveis('<a href="{{Url}}">ir</a>', { Url: 'https://x.com/?a=1&b=2' }).includes('a=1&amp;b=2'));
+check('aspas no valor nao escapam do atributo',
+  !aplicarVariaveis('<a href="{{Url}}">ir</a>', { Url: '" onmouseover="x' }).includes('onmouseover="x'));
+
+check('marcador sem valor fica como esta', aplicarVariaveis('a{{Nada}}b', {}) === 'a{{Nada}}b');
+check('valor vazio limpa o marcador', aplicarVariaveis('a{{X}}b', { X: '' }) === 'ab');
+
+check('refund_requested esta no catalogo',
+  EVENTOS.some((e) => e.valor === 'refund_requested'));
+check('refund_requested e DIFERENTE de refund',
+  EVENTOS.some((e) => e.valor === 'refund') && rotuloDoEvento('refund_requested') !== rotuloDoEvento('refund'));
+
 console.log(falhas === 0 ? '\nTodos passaram.' : `\n${falhas} FALHA(S).`);
 process.exit(falhas === 0 ? 0 : 1);

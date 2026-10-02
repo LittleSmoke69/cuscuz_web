@@ -35,6 +35,7 @@ interface EventoParaEmail {
   customer_id: string | null;
   external_order_id: string | null;
   amount_cents: number | null;
+  normalized_json: { data?: Record<string, unknown> } | null;
 }
 
 /**
@@ -53,7 +54,7 @@ export async function enfileirarEmailsDoEvento(
   const { data } = await supabaseService
     .from('billing_events')
     .select(
-      'id, product_id, event_type, customer_email, customer_name, customer_id, external_order_id, amount_cents',
+      'id, product_id, event_type, customer_email, customer_name, customer_id, external_order_id, amount_cents, normalized_json',
     )
     .eq('id', eventoId)
     .maybeSingle();
@@ -214,8 +215,23 @@ function variaveisDoEvento(
       ev.amount_cents != null
         ? `R$ ${(ev.amount_cents / 100).toFixed(2).replace('.', ',')}`
         : '',
+    Motivo: motivoDoReembolso(ev),
     ...(extras?.senhaInicial ? { Senha: extras.senhaInicial } : {}),
   };
+}
+
+/**
+ * O que o cliente escreveu ao pedir reembolso.
+ *
+ * Texto livre, digitado por ele. Vai para o template já escapado por
+ * `aplicarVariaveis`, e é truncado aqui: um campo sem limite do outro lado não
+ * pode virar um e-mail de dez páginas.
+ */
+function motivoDoReembolso(ev: EventoParaEmail): string {
+  const bruto = ev.normalized_json?.data?.refund_reason;
+  if (typeof bruto !== 'string') return '';
+  const limpo = bruto.trim();
+  return limpo.length > 500 ? `${limpo.slice(0, 500)}…` : limpo;
 }
 
 /** Chaves que não podem continuar no banco depois que a mensagem saiu. */
