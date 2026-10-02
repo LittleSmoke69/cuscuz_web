@@ -8,6 +8,7 @@ import {
   BadgeDollarSign,
   Boxes,
   FileClock,
+  Grid3x3,
   LayoutDashboard,
   Mail,
   Moon,
@@ -41,6 +42,7 @@ const NAV: {
 }[] = [
   { href: '/painel', label: 'Visão geral', icon: LayoutDashboard, cap: 'dashboard.read', pronto: true, fase: 0 },
   { href: '/painel/produtos', label: 'Produtos', icon: Boxes, cap: 'product.read', pronto: true, fase: 1 },
+  { href: '/painel/matriz', label: 'Matriz de SaaS', icon: Grid3x3, cap: 'product.read', pronto: true, fase: 1 },
   { href: '/painel/clientes', label: 'Clientes', icon: Users, cap: 'customer.read', pronto: false, fase: 1 },
   { href: '/painel/billing', label: 'Faturamento', icon: BadgeDollarSign, cap: 'billing.read', pronto: false, fase: 1 },
   { href: '/painel/emails', label: 'E-mails', icon: Mail, cap: 'email.read', pronto: false, fase: 3 },

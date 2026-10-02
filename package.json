@@ -11,6 +11,7 @@
     "seed:owner": "tsx scripts/seed-owner.ts",
     "smoke:vault": "tsx scripts/smoke-vault.ts",
     "smoke:gateways": "tsx scripts/smoke-gateways.ts",
+    "smoke:matriz": "tsx scripts/smoke-matriz.ts",
     "clean": "rm -rf .next node_modules/.cache"
   },
   "dependencies": {
