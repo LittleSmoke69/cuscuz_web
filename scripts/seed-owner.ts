@@ -16,7 +16,7 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { loadSecrets } from '../lib/config/secrets';
-import { hashPassword } from '../lib/auth/password';
+import { hashPassword, MIN_PASSWORD_LENGTH } from '../lib/auth/password';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -60,7 +60,7 @@ async function main() {
     process.exit(1);
   }
 
-  const senha = await readSecret('Senha (mínimo 12 caracteres): ');
+  const senha = await readSecret(`Senha (mínimo ${MIN_PASSWORD_LENGTH} caracteres): `);
   const confirmacao = await readSecret('Repita a senha: ');
 
   if (senha !== confirmacao) {
@@ -88,10 +88,10 @@ async function main() {
   }
 
   console.log(`\n✓ owner criado: ${(data as { email: string }).email}`);
-  console.log('\nPróximo passo: entre no painel. O primeiro login vai pedir o cadastro do');
-  console.log('TOTP e devolver dez códigos de recuperação — imprima e guarde fora do');
-  console.log('computador. Você é hoje o único owner; perder o celular sem eles significa');
-  console.log('recuperar a conta direto no banco.\n');
+  console.log('\nPróximo passo: entre no painel com essa senha.');
+  console.log('\nA verificação em duas etapas está OPCIONAL por enquanto e liga-se em');
+  console.log('/painel/perfil. Enquanto ela estiver desligada, esta senha é o único');
+  console.log('fator que protege as credenciais dos três SaaS guardadas no cofre.\n');
 }
 
 main().catch((err) => {

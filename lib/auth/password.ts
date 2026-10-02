@@ -4,11 +4,12 @@ import { randomBytes } from 'node:crypto';
 /** Mesmo custo dos outros três SaaS — trocar aqui invalidaria comparações existentes. */
 const BCRYPT_ROUNDS = 10;
 
+/** Mínimo de caracteres da senha do painel. */
+export const MIN_PASSWORD_LENGTH = 8;
+
 export async function hashPassword(plain: string): Promise<string> {
-  if (plain.length < 12) {
-    // Mais exigente que os produtos de propósito: aqui não há cliente final
-    // digitando no celular, são poucos operadores com gerenciador de senha.
-    throw new Error('Senha do painel precisa de pelo menos 12 caracteres.');
+  if (plain.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Senha do painel precisa de pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`);
   }
   return bcrypt.hash(plain, BCRYPT_ROUNDS);
 }

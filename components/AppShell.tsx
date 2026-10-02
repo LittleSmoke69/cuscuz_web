@@ -156,10 +156,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="border-t border-[var(--shell-sidebar-border)] px-3 py-3">
-          <div className="px-2 pb-2">
+          {/* O bloco do usuário é a porta do perfil — é onde se liga ou desliga
+              a verificação em duas etapas, que hoje é opcional. */}
+          <Link
+            href="/painel/perfil"
+            aria-current={pathname === '/painel/perfil' ? 'page' : undefined}
+            className={`mb-2 block rounded-lg px-2 py-1.5 transition hover:bg-surface-hover ${
+              pathname === '/painel/perfil' ? 'bg-[var(--cz-accent-bg)]' : ''
+            }`}
+          >
             <p className="truncate text-sm font-medium">{me.user.full_name || me.user.email}</p>
             <p className="text-xs uppercase tracking-wider text-muted-foreground">{me.user.role}</p>
-          </div>
+          </Link>
           <div className="flex gap-1">
             <button
               type="button"

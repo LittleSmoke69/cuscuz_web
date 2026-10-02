@@ -83,8 +83,12 @@ export async function POST(req: NextRequest) {
 
   if (!user.is_active) return fail(403, 'Conta desativada');
 
-  const needsMfa = requiresMfa(user.role);
-  const mfaSatisfied = !needsMfa;
+  // Quem já ligou o TOTP é sempre desafiado. Quem não ligou entra direto,
+  // a menos que o papel dele passe a ser obrigatório (MFA_REQUIRED_ROLES) —
+  // e aí cai no cadastro antes de conseguir usar o painel.
+  const hasTotp = Boolean(user.totp_enabled_at);
+  const mustEnroll = requiresMfa(user.role) && !hasTotp;
+  const mfaSatisfied = !hasTotp && !mustEnroll;
 
   const session = await createSession({
     userId: user.id,
@@ -110,8 +114,8 @@ export async function POST(req: NextRequest) {
   const response = ok({
     user: { id: user.id, email: user.email, full_name: user.full_name, role: user.role },
     // O cliente usa isto para decidir a próxima tela.
-    mfa_required: needsMfa && Boolean(user.totp_enabled_at),
-    mfa_setup_required: needsMfa && !user.totp_enabled_at,
+    mfa_required: hasTotp,
+    mfa_setup_required: mustEnroll,
   });
 
   response.cookies.set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);

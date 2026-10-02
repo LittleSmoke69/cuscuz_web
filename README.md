@@ -22,7 +22,7 @@ Mesma gramática dos outros três projetos, com três desvios deliberados:
 |---|---|---|
 | Erros de tipo na build | quebram | o ZTM tem `ignoreBuildErrors: true` |
 | Segredos | cofre externo; `env` em produção só declarado e provisório | `.env` na VPS |
-| Sessão | 60 min deslizantes, teto de 12 h, revogável, TOTP obrigatório | JWT de 30 dias sem revogação |
+| Sessão | 60 min deslizantes, teto de 12 h, revogável, TOTP opt-in | JWT de 30 dias sem revogação |
 
 O motivo dos três é o mesmo: uma sessão aqui é, por transitividade, sessão nos
 três SaaS, e este banco guarda as credenciais de todos eles.

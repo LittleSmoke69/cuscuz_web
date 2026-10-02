@@ -88,8 +88,23 @@ export function hasCapability(role: CuscuzRole, capability: Capability): boolean
   return MATRIX[role].includes(capability);
 }
 
-/** Papéis que exigem TOTP. São os que podem causar estrago em produção. */
-export const MFA_REQUIRED_ROLES: readonly CuscuzRole[] = ['owner', 'staff'];
+/**
+ * Papéis que são OBRIGADOS a usar TOTP.
+ *
+ * Vazio por enquanto: a verificação em duas etapas é opt-in, ligada por cada
+ * um em /painel/perfil. Quem liga passa a ser desafiado no login; quem não
+ * liga entra só com a senha.
+ *
+ * Para tornar obrigatório depois, basta repor `['owner', 'staff']` aqui — o
+ * resto do fluxo já está escrito para isso: `resolveAccess` recusa a sessão de
+ * quem deve ter TOTP e ainda não cadastrou, e a tela de login cai sozinha no
+ * passo de matrícula. Nada além desta linha muda.
+ *
+ * Enquanto estiver vazio, vale ter em conta o que isso significa: a senha
+ * costuma ser o único fator de quem entra num painel que guarda as
+ * credenciais dos três SaaS.
+ */
+export const MFA_REQUIRED_ROLES: readonly CuscuzRole[] = [];
 
 export function requiresMfa(role: CuscuzRole): boolean {
   return MFA_REQUIRED_ROLES.includes(role);
