@@ -79,17 +79,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     };
 
     const capacidades = Array.isArray(produto.capabilities_json) ? produto.capabilities_json : [];
+
+    /*
+     * Dois contratos de plano, e o produto escolhe pelo que declara.
+     *
+     * `account.change_plan` TROCA o plano e estende a assinatura — é o de quem
+     * tem faturamento. `account.activate_plan` SOMA o que foi comprado à cota
+     * atual: é o do ZapFlows, que não tem assinatura e vende instância extra.
+     *
+     * Exigir só `change_plan` era o que escondia o botão Plano do ZapFlows e,
+     * se ele aparecesse, mandaria `plan_slug` para uma rota que pede `plan_id`.
+     */
+    const trocaPlano = capacidades.includes('account.change_plan');
+    const ativaPlano = capacidades.includes('account.activate_plan');
+
     const exigida =
       body.acao === 'senha' ? 'account.reset_password'
-      : body.acao === 'plano' ? 'account.change_plan'
+      : body.acao === 'plano' ? (trocaPlano ? 'account.change_plan' : 'account.activate_plan')
       : 'account.create';
 
     /*
-     * Recusa 409 quando o produto não declarou a capacidade.
-     *
-     * Não é burocracia: o ZapFlows genuinamente não tem troca de plano — ele
-     * não tem faturamento, e `user_settings` não tem caminho de escrita em
-     * lugar nenhum. Tentar mesmo assim daria um erro confuso vindo de lá.
+     * Recusa 409 quando o produto não declarou a capacidade. Não é burocracia:
+     * tentar mesmo assim daria um erro confuso vindo do outro lado.
      */
     if (!capacidades.includes(exigida)) {
       return fail(409, `${produto.name} não oferece esta ação (${exigida})`);
@@ -109,6 +120,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     if (body.acao === 'plano' && !body.plan_slug) {
       return fail(400, 'Informe o plano');
+    }
+    if (body.acao === 'criar' && body.plan_slug && !trocaPlano && !ativaPlano) {
+      return fail(409, `${produto.name} não sabe liberar plano — crie a conta sem plano`);
     }
 
     /*
@@ -134,11 +148,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         before: { email: cliente.email_normalized, external_user_id: externalUserId },
       },
       async () => {
+        /*
+         * O corpo do plano depende do contrato que o produto declarou.
+         * `change_plan` fala em plano e validade; `activate_plan` fala em
+         * pacote comprado, e quem decide a cota resultante é o produto.
+         */
+        const corpoDoPlano = () =>
+          trocaPlano
+            ? { plan_slug: body.plan_slug, period_end: body.period_end ?? null }
+            : { plan_id: body.plan_slug };
+
         const chamada =
           body.acao === 'senha'
             ? { caminho: `/api/internal/cuscuz/v1/users/${externalUserId}/password`, corpo: { senha: body.senha ?? null } }
             : body.acao === 'plano'
-              ? { caminho: `/api/internal/cuscuz/v1/users/${externalUserId}/plan`, corpo: { plan_slug: body.plan_slug, period_end: body.period_end ?? null } }
+              ? { caminho: `/api/internal/cuscuz/v1/users/${externalUserId}/plan`, corpo: corpoDoPlano() }
               : {
                   caminho: '/api/internal/cuscuz/v1/users',
                   corpo: {
@@ -163,6 +187,35 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
         senhaGerada = r.data?.senha ?? null;
 
+        /*
+         * Criar com plano são DUAS chamadas, não um campo a mais na primeira.
+         *
+         * O `plan_slug` ia no corpo da criação e nenhum produto o lia — a conta
+         * nascia sempre na cota base, e a tela dizia que tinha dado certo.
+         * Quem aplica plano é a rota de plano; aqui ela é chamada logo depois,
+         * com o id que a criação acabou de devolver.
+         *
+         * Falha na liberação NÃO desfaz a conta: o acesso é o que o cliente
+         * precisa agora, e o plano se reaplica pelo botão Plano. Desfazer
+         * deixaria quem pagou sem nada.
+         */
+        let planoAplicado: string | null = null;
+        let erroPlano: string | null = null;
+
+        if (body.acao === 'criar' && body.plan_slug && r.data?.external_user_id) {
+          const ativacao = await chamarProduto<Record<string, unknown>>({
+            productId: produto.id,
+            baseUrl: produto.base_url,
+            caminho: `/api/internal/cuscuz/v1/users/${encodeURIComponent(r.data.external_user_id)}/plan`,
+            metodo: 'POST',
+            corpo: corpoDoPlano(),
+            timeoutMs: 45_000,
+          });
+
+          if (ativacao.ok) planoAplicado = body.plan_slug;
+          else erroPlano = ativacao.error ?? `HTTP ${ativacao.status}`;
+        }
+
         // Espelha o que mudou, para a lista não ficar mentindo até a próxima
         // sincronização.
         if (body.acao === 'criar' && r.data?.external_user_id) {
@@ -176,7 +229,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               full_name: cliente.display_name,
               phone: cliente.phone,
               is_active: true,
-              plan_slug: r.data.plan_slug ?? null,
+              plan_slug: r.data.plan_slug ?? planoAplicado,
               period_end: r.data.period_end ?? null,
               last_synced_at: new Date().toISOString(),
             },
@@ -201,8 +254,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return {
           external_user_id: r.data?.external_user_id ?? externalUserId,
           criado: r.data?.criado ?? null,
-          plan_slug: r.data?.plan_slug ?? null,
+          plan_slug: r.data?.plan_slug ?? planoAplicado ?? (body.acao === 'plano' ? body.plan_slug ?? null : null),
           period_end: r.data?.period_end ?? null,
+          ...(erroPlano ? { aviso: `conta criada, mas o plano falhou: ${erroPlano}` } : {}),
         };
       },
     );

@@ -24,10 +24,17 @@ interface Cliente {
   tem_assinatura_ativa: boolean;
 }
 
+interface Plano {
+  code: string;
+  name: string;
+  extras: number | null;
+}
+
 interface Produto {
   slug: string;
   name: string;
   capabilities_json: string[] | null;
+  planos: Plano[];
 }
 
 type Acao = 'senha' | 'plano' | 'criar';
@@ -53,6 +60,7 @@ export default function ClientesView() {
   const [validade, setValidade] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [senhaGerada, setSenhaGerada] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const p = new URLSearchParams();
@@ -84,10 +92,20 @@ export default function ClientesView() {
     return Array.isArray(p?.capabilities_json) && p.capabilities_json.includes(cap);
   }
 
+  /*
+   * Dois contratos de plano: `change_plan` troca e estende a assinatura,
+   * `activate_plan` soma o pacote comprado à cota. O botão olhava só o
+   * primeiro, e por isso o ZapFlows — que tem o segundo — nunca o mostrava.
+   */
+  const trocaPlano = (slug: string) => podeNoProduto(slug, 'account.change_plan');
+  const mexeNoPlano = (slug: string) => trocaPlano(slug) || podeNoProduto(slug, 'account.activate_plan');
+  const planosDe = (slug: string) => produtos.find((x) => x.slug === slug)?.planos ?? [];
+
   function abrir(c: Cliente, a: Acao) {
     setAberto(c);
     setAcao(a);
     setSenhaGerada(null);
+    setAviso(null);
     setErro(null);
     setPlano('');
     setValidade('');
@@ -110,11 +128,19 @@ export default function ClientesView() {
           ...(acao !== 'senha' && validade ? { period_end: new Date(validade).toISOString() } : {}),
         }),
       });
-      const json = (await res.json()) as { ok: boolean; data?: { senha: string | null }; error?: string };
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { senha: string | null; aviso?: string };
+        error?: string;
+      };
       if (!json.ok) throw new Error(json.error || 'Falha na ação');
 
+      // O aviso é o caso "conta criada, plano falhou": fechar calado deixaria
+      // o operador achando que o cliente saiu liberado.
+      setAviso(json.data?.aviso ?? null);
+
       if (json.data?.senha) setSenhaGerada(json.data.senha);
-      else setAberto(null);
+      else if (!json.data?.aviso) setAberto(null);
       await carregar();
     } catch (e2) {
       setErro(e2 instanceof Error ? e2.message : 'Falha na ação');
@@ -220,7 +246,7 @@ export default function ClientesView() {
                           <KeyRound size={12} className="mr-1 inline" aria-hidden /> Senha
                         </button>
                       )}
-                      {c.tags.some((t) => podeNoProduto(t.produto, 'account.change_plan')) && (
+                      {c.tags.some((t) => mexeNoPlano(t.produto)) && (
                         <button type="button" onClick={() => abrir(c, 'plano')}
                           className="rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs transition hover:bg-surface-hover">
                           <UserCog size={12} className="mr-1 inline" aria-hidden /> Plano
@@ -254,6 +280,7 @@ export default function ClientesView() {
 
             {senhaGerada ? (
               <div className="mt-5 space-y-4">
+                {aviso && <p className="text-sm text-cz-warn">{aviso}</p>}
                 <p className="text-sm leading-relaxed text-muted">
                   Senha definida. Ela aparece <strong>uma única vez</strong> — não fica guardada em
                   lugar nenhum em texto.
@@ -281,35 +308,55 @@ export default function ClientesView() {
                   </select>
                 </div>
 
-                {acao !== 'senha' && (
+                {acao !== 'senha' && alvo && mexeNoPlano(alvo) && (
                   <>
                     <div>
                       <label htmlFor="plano" className={shellLabel}>
                         Plano {acao === 'criar' && <span className="normal-case">(opcional)</span>}
                       </label>
-                      <input id="plano" value={plano} onChange={(e) => setPlano(e.target.value)}
-                        placeholder="pro, beta, free…" className={shellInput} />
+                      {planosDe(alvo).length > 0 ? (
+                        <select id="plano" value={plano} onChange={(e) => setPlano(e.target.value)}
+                          className={shellInput}>
+                          <option value="">{acao === 'criar' ? 'sem plano' : 'escolha…'}</option>
+                          {planosDe(alvo).map((pl) => (
+                            <option key={pl.code} value={pl.code}>
+                              {pl.name}{pl.extras != null ? ` (+${pl.extras} instância${pl.extras === 1 ? '' : 's'})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        /* Espelho de planos vazio: o produto ainda não declarou
+                           nenhum. O campo livre continua como saída, mas o
+                           certo é rodar "Verificar" em Produtos. */
+                        <input id="plano" value={plano} onChange={(e) => setPlano(e.target.value)}
+                          placeholder="código do plano no produto" className={shellInput} />
+                      )}
                       <p className="mt-1 text-xs text-muted-foreground">
-                        O identificador do plano NAQUELE produto. Cada um tem os seus.
+                        {trocaPlano(alvo)
+                          ? 'O identificador do plano NAQUELE produto. Cada um tem os seus.'
+                          : 'Soma as instâncias do pacote à cota atual — é assim que o produto vende extra.'}
                       </p>
                     </div>
-                    <div>
-                      <label htmlFor="validade" className={shellLabel}>Válido até (opcional)</label>
-                      <input id="validade" type="date" value={validade}
-                        onChange={(e) => setValidade(e.target.value)} className={shellInput} />
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Em branco, o produto usa o período padrão dele.
-                      </p>
-                    </div>
+                    {trocaPlano(alvo) && (
+                      <div>
+                        <label htmlFor="validade" className={shellLabel}>Válido até (opcional)</label>
+                        <input id="validade" type="date" value={validade}
+                          onChange={(e) => setValidade(e.target.value)} className={shellInput} />
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Em branco, o produto usa o período padrão dele.
+                        </p>
+                      </div>
+                    )}
                   </>
                 )}
 
-                {acao === 'criar' && alvo && !podeNoProduto(alvo, 'account.change_plan') && (
+                {acao === 'criar' && alvo && !mexeNoPlano(alvo) && (
                   <p className="text-xs text-muted-foreground">
-                    Este produto não tem assinatura — a conta é criada sem plano.
+                    Este produto não libera plano pelo painel — a conta é criada sem plano.
                   </p>
                 )}
 
+                {aviso && <p className="text-sm text-cz-warn">{aviso}</p>}
                 {erro && <p className="text-sm text-cz-danger">{erro}</p>}
 
                 <div className="flex gap-2">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Eye, EyeOff, RefreshCw, X } from 'lucide-react';
+import Ofertas from '@/components/Integracao/Ofertas';
 
 /**
  * Mesmo formato da tela de webhooks do ZapTurboMax
@@ -294,6 +295,9 @@ export default function IntegracaoView() {
           </p>
         </div>
       )}
+
+      {/* ─── Ofertas ─── */}
+      <Ofertas />
 
       {/* ─── Eventos recebidos ─── */}
       <section className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md">

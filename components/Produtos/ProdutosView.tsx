@@ -50,6 +50,8 @@ const CAPACIDADE: Record<string, string> = {
   'account.create': 'criar conta',
   'account.reset_password': 'trocar senha',
   'account.change_plan': 'trocar plano',
+  'account.activate_plan': 'liberar plano comprado',
+  'account.adjust_quota': 'ajustar cota',
 };
 
 const MODO: Record<string, string> = {
@@ -58,6 +60,13 @@ const MODO: Record<string, string> = {
   replay_raw: 'reenvio bruto',
   apply: 'aplicando no produto',
 };
+
+/*
+ * `replay_raw` fica fora do select: a rota de entrega ainda não o implementa,
+ * e oferecer um modo que responde "ainda não implementado" seria desligar a
+ * integração sem dizer. Produto que já está nele continua aparecendo no texto.
+ */
+const MODOS_EDITAVEIS = ['off', 'shadow', 'apply'] as const;
 
 function quando(iso: string | null): string {
   if (!iso) return 'nunca';
@@ -72,6 +81,7 @@ export default function ProdutosView() {
   const [produtos, setProdutos] = useState<Produto[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [verificando, setVerificando] = useState<string | null>(null);
+  const [mudandoEntrega, setMudandoEntrega] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const res = await fetch('/api/admin/products');
@@ -82,6 +92,25 @@ export default function ProdutosView() {
   }, []);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  async function trocarEntrega(slug: string, modo: string) {
+    setMudandoEntrega(slug);
+    setErro(null);
+    try {
+      const res = await fetch(`/api/admin/products/${slug}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delivery_mode: modo }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!json.ok) throw new Error(json.error || 'Falha ao mudar a entrega');
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao mudar a entrega');
+    } finally {
+      setMudandoEntrega(null);
+    }
+  }
 
   async function verificar(slug: string) {
     setVerificando(slug);
@@ -187,9 +216,37 @@ export default function ProdutosView() {
               </div>
             )}
 
-            <p className="mt-4 text-xs text-muted-foreground">
-              Entrega de eventos: {MODO[p.delivery_mode] ?? p.delivery_mode}
-            </p>
+            <div className="mt-4 border-t border-[var(--card-border)] pt-3">
+              <label htmlFor={`entrega-${p.slug}`} className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Entrega de eventos
+              </label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <select
+                  id={`entrega-${p.slug}`}
+                  value={p.delivery_mode}
+                  disabled={mudandoEntrega === p.slug || !MODOS_EDITAVEIS.includes(p.delivery_mode as (typeof MODOS_EDITAVEIS)[number])}
+                  onChange={(e) => void trocarEntrega(p.slug, e.target.value)}
+                  className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] px-2.5 py-1.5 text-xs disabled:opacity-60"
+                >
+                  {!MODOS_EDITAVEIS.includes(p.delivery_mode as (typeof MODOS_EDITAVEIS)[number]) && (
+                    <option value={p.delivery_mode}>{MODO[p.delivery_mode] ?? p.delivery_mode}</option>
+                  )}
+                  {MODOS_EDITAVEIS.map((m) => (
+                    <option key={m} value={m}>{MODO[m]}</option>
+                  ))}
+                </select>
+                {mudandoEntrega === p.slug && (
+                  <span className="text-xs text-muted-foreground">salvando…</span>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {p.delivery_mode === 'apply'
+                  ? 'Compra aprovada cria a conta e libera o plano neste produto.'
+                  : p.delivery_mode === 'shadow'
+                    ? 'Calcula tudo e não escreve nada — é o período de conferência.'
+                    : 'Nada é entregue: a compra vira pagamento no armazém e para aí.'}
+              </p>
+            </div>
           </article>
         );
       })}

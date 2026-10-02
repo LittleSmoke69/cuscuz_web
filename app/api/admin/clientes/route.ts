@@ -126,15 +126,56 @@ export async function GET(req: NextRequest) {
 
     const { data: produtos } = await supabaseService
       .from('products')
-      .select('slug, name, capabilities_json')
+      .select('id, slug, name, capabilities_json')
       .eq('is_active', true)
       .order('sort_order');
+
+    /*
+     * Os planos de cada produto vão junto.
+     *
+     * A tela pedia o plano num campo de texto ("pro, beta, free…") e mandava o
+     * que fosse digitado. Como o código tem que existir DENTRO do produto, o
+     * campo livre só errava: `extra2` onde o ZapFlows chama `extra-2` falha na
+     * hora da liberação, com o cliente já criado.
+     *
+     * A fonte é o espelho que o handshake preenche com o que o produto
+     * declara — não uma lista escrita aqui, que envelheceria na primeira
+     * oferta nova.
+     */
+    const { data: planos } = await supabaseService
+      .from('plans')
+      .select('product_id, code, name, limits_json')
+      .eq('active', true)
+      .order('code');
+
+    const planosPorProduto = new Map<string, { code: string; name: string; extras: number | null }[]>();
+    for (const pl of (planos ?? []) as {
+      product_id: string;
+      code: string;
+      name: string;
+      limits_json: Record<string, unknown> | null;
+    }[]) {
+      const lista = planosPorProduto.get(pl.product_id) ?? [];
+      const extras = pl.limits_json?.instancias_extras;
+      lista.push({ code: pl.code, name: pl.name, extras: typeof extras === 'number' ? extras : null });
+      planosPorProduto.set(pl.product_id, lista);
+    }
 
     return ok({
       clientes,
       total: clientes.length,
       ve_pii: vePii,
-      produtos: produtos ?? [],
+      produtos: ((produtos ?? []) as {
+        id: string;
+        slug: string;
+        name: string;
+        capabilities_json: string[] | null;
+      }[]).map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        capabilities_json: p.capabilities_json,
+        planos: planosPorProduto.get(p.id) ?? [],
+      })),
       filtros: { q, produto: comProduto, sem: semProduto, situacao },
     });
   } catch (err) {

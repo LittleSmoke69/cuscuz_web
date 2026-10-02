@@ -46,7 +46,7 @@ interface ProdutoEntrega {
 export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega> {
   const { data: ev } = await supabaseService
     .from('billing_events')
-    .select('id, product_id, env, event_type, normalized_json, gateways(slug)')
+    .select('id, product_id, env, event_type, normalized_json, delivered_at, gateways(slug)')
     .eq('id', eventoId)
     .maybeSingle();
 
@@ -56,10 +56,25 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
     env: string;
     event_type: string | null;
     normalized_json: { event?: string; data?: Record<string, unknown> } | null;
+    delivered_at: string | null;
     gateways: { slug: string } | null;
   } | null;
 
   if (!evento?.product_id) return { entregue: false, motivo: 'evento sem produto' };
+
+  /*
+   * Evento já entregue não é entregue de novo.
+   *
+   * `processarEvento` só marca `processed_at` DEPOIS da entrega e do e-mail.
+   * Um reinício de container no meio — ou uma falha no e-mail — deixa o evento
+   * com `processed_at` nulo e o cron o reprocessa: sem esta porta, a segunda
+   * passada chamaria `/plan` outra vez e a cota do cliente dobraria. O carimbo
+   * é escrito aqui, no instante da escrita lá fora, e não no fim da função que
+   * chama.
+   */
+  if (evento.delivered_at) {
+    return { entregue: false, motivo: `já entregue em ${evento.delivered_at}` };
+  }
   if (!evento.event_type || !evento.normalized_json?.data) {
     return { entregue: false, motivo: 'evento sem corpo normalizado' };
   }
@@ -142,6 +157,7 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
     // `external_user_id` até a próxima sincronização, e pagamentos seguintes
     // não acham o dono.
     if (externalUserId) await amarrarConta(produto.id, eventoId, externalUserId);
+    await marcarEntregue(eventoId, produto.id);
 
     return {
       entregue: true,
@@ -180,7 +196,7 @@ async function entregarPorConta(params: {
 
   const { data: ev } = await supabaseService
     .from('billing_events')
-    .select('customer_email, customer_name, gateway_id, external_offer_id')
+    .select('customer_email, customer_name, gateway_id, external_offer_id, external_order_id')
     .eq('id', params.eventoId)
     .maybeSingle();
 
@@ -189,6 +205,7 @@ async function entregarPorConta(params: {
     customer_name: string | null;
     gateway_id: string;
     external_offer_id: string | null;
+    external_order_id: string | null;
   } | null;
 
   if (!info?.customer_email) return { entregue: false, motivo: 'evento sem e-mail de cliente' };
@@ -224,12 +241,24 @@ async function entregarPorConta(params: {
   } else if (!params.capacidades.includes('account.activate_plan')) {
     partes.push(`plano ${planCode} não aplicado: produto não declara account.activate_plan`);
   } else {
-    const ativacao = await chamarProduto<Record<string, unknown>>({
+    const ativacao = await chamarProduto<{ ja_aplicado?: boolean }>({
       productId: params.produto.id,
       baseUrl: params.produto.base_url,
       caminho: `/api/internal/cuscuz/v1/users/${encodeURIComponent(externalUserId)}/plan`,
       metodo: 'POST',
-      corpo: { plan_id: planCode },
+      corpo: {
+        plan_id: planCode,
+        /*
+         * A chave identifica a COMPRA, não a chamada.
+         *
+         * `sub:` quando há assinatura, porque `subscription_renewed` chega todo
+         * mês para a mesma e somar a cada renovação daria +2 instâncias por mês
+         * a quem comprou "+2 instâncias", para sempre. Compra avulsa cai no
+         * pedido, que é único por compra. O id do evento é o último recurso: ele
+         * distingue entregas, não compras.
+         */
+        idempotency_key: chaveDaCompra(params.dados, info.external_order_id, params.eventoId),
+      },
       timeoutMs: 30_000,
     });
 
@@ -243,6 +272,8 @@ async function entregarPorConta(params: {
      */
     if (!ativacao.ok) {
       partes.push(`plano ${planCode} FALHOU: ${ativacao.error ?? `HTTP ${ativacao.status}`}`);
+    } else if (ativacao.data?.ja_aplicado) {
+      partes.push(`plano ${planCode} já estava aplicado nesta compra`);
     } else {
       partes.push(`plano ${planCode} liberado`);
       await supabaseService
@@ -253,6 +284,8 @@ async function entregarPorConta(params: {
     }
   }
 
+  await marcarEntregue(params.eventoId, params.produto.id);
+
   return {
     entregue: true,
     via: 'conta',
@@ -260,6 +293,42 @@ async function entregarPorConta(params: {
     senhaInicial: criacao.data.criado ? criacao.data.senha : null,
     detalhe: partes.join('; '),
   };
+}
+
+/**
+ * Chave da compra para o produto deduplicar a liberação.
+ *
+ * Ordem: assinatura, pedido, evento. A assinatura vem primeiro porque é a
+ * única que sobrevive à renovação — é ela que diz "é a mesma compra do mês
+ * passado".
+ */
+function chaveDaCompra(
+  dados: Record<string, unknown>,
+  orderId: string | null,
+  eventoId: string,
+): string {
+  const sub = dados.subscription;
+  if (sub && typeof sub === 'object' && !Array.isArray(sub)) {
+    const id = (sub as Record<string, unknown>).id;
+    if (id != null && String(id).trim()) return `sub:${String(id).trim()}`;
+  }
+  if (orderId?.trim()) return `pedido:${orderId.trim()}`;
+  return `evt:${eventoId}`;
+}
+
+/**
+ * Carimba a entrega no instante em que a escrita lá fora aconteceu.
+ *
+ * `processarEvento` também grava isto no fim, junto com `processed_at`. A
+ * diferença é a janela: entre a escrita no produto e aquele update cabem uma
+ * cobrança de e-mail e um reinício de container, e é exatamente aí que a
+ * entrega era repetida.
+ */
+async function marcarEntregue(eventoId: string, productId: string): Promise<void> {
+  await supabaseService
+    .from('billing_events')
+    .update({ delivered_at: new Date().toISOString(), delivered_product_id: productId })
+    .eq('id', eventoId);
 }
 
 /** Qual plano do produto esta oferta vende. NULL = oferta ainda não mapeada. */
