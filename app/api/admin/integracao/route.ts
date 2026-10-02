@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
         `id, event_type, external_order_id, external_offer_id, env, routing_status, routing_reason,
          customer_email, customer_name, amount_cents, payment_method, received_at, processed_at,
          process_error, normalized_json,
-         products ( slug, name ), gateways ( slug, name )`,
+         products!billing_events_product_id_fkey ( slug, name ), gateways ( slug, name )`,
       )
       .order('received_at', { ascending: false })
       .limit(limite);
