@@ -99,6 +99,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     productId: rota.productId,
     routingStatus: rota.status,
     routingReason: rota.motivo,
+    routingRule: rota.regra ?? null,
     env,
     rawBody,
     headers: headersParaAuditoria(req.headers),

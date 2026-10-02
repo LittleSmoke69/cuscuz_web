@@ -37,6 +37,13 @@ export type StatusRoteamento = 'routed' | 'unrouted' | 'ambiguous';
  */
 export const FORCA_DA_REGRA = {
   manual: 100,
+  /*
+   * Evento puxado da API do PRÓPRIO produto: o dono não é deduzido, é de onde
+   * o dado veio. Mais forte que a oferta de propósito — se o ZapTurboMax
+   * devolve um evento na API dele, ele é do ZapTurboMax, por mais que a tabela
+   * de ofertas diga outra coisa; nesse caso quem está errada é a tabela.
+   */
+  produto: 90,
   oferta: 80,
   ref: 60,
   email: 40,

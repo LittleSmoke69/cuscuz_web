@@ -156,6 +156,7 @@ export async function puxarEventosDoProduto(params: {
         // Vindo da API do próprio produto, o dono é conhecido por construção.
         routingStatus: 'routed',
         routingReason: 'puxado da API do produto',
+        routingRule: 'produto',
         env: ev.env === 'test' ? 'test' : 'prod',
         rawBody,
         headers: {},

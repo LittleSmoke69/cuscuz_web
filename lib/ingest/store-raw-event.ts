@@ -35,6 +35,8 @@ export interface EntradaBruta {
   productId: string | null;
   routingStatus?: 'routed' | 'unrouted' | 'ambiguous';
   routingReason?: string;
+  /** Qual regra decidiu o dono. Sem isto, a correção por oferta não sabe o que pode sobrescrever. */
+  routingRule?: string | null;
   env: 'prod' | 'test';
   rawBody: string;
   headers: Record<string, string>;
@@ -80,6 +82,7 @@ export async function gravarEventoBruto(entrada: EntradaBruta): Promise<Resultad
     product_id: entrada.productId,
     routing_status: entrada.routingStatus ?? 'routed',
     routing_reason: entrada.routingReason ?? null,
+    routing_rule: entrada.routingRule ?? null,
     env: entrada.env,
     raw_body: entrada.rawBody,
     raw_body_sha256: sha256Hex(entrada.rawBody),
