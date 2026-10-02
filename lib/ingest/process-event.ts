@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { emailValido, normalizarEmail } from '@/lib/identity/normalize';
+import { entregarEvento } from '@/lib/ingest/entregar-ao-produto';
 
 /**
  * Processa um evento já gravado: resolve o cliente e registra o pagamento.
@@ -64,12 +65,25 @@ export async function processarEvento(eventoId: string): Promise<void> {
     const customerId = await resolverCliente(comDono);
     await registrarPagamento(comDono, customerId);
 
+    /*
+     * Entrega ao produto, para ELE criar a conta e liberar o plano.
+     *
+     * Acontece depois de registrar cliente e pagamento, nesta ordem de
+     * propósito: se a entrega falhar, o evento continua marcado como não
+     * processado e o cron retenta — mas o registro financeiro já está no
+     * armazém e não se perde.
+     */
+    const entrega = await entregarEvento(ev.id);
+
     await supabaseService
       .from('billing_events')
       .update({
         customer_id: customerId,
         processed_at: new Date().toISOString(),
         process_error: null,
+        routing_reason: entrega.entregue
+          ? `entregue ao produto (${entrega.via})${entrega.detalhe ? `: ${entrega.detalhe}` : ''}`
+          : `não entregue: ${entrega.motivo}`,
       })
       .eq('id', ev.id);
   } catch (e) {
