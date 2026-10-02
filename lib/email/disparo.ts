@@ -313,6 +313,30 @@ async function enviarItem(item: {
   let texto: string;
 
   if (item.template_key) {
+    /*
+     * Template que promete credencial não sai sem a credencial.
+     *
+     * `welcome` imprime "Login: {{Email}} / Senha: {{Senha}}" literalmente. Com
+     * a entrega desligada, nenhuma conta é criada, `Senha` chega vazia e o
+     * cliente recebe um e-mail dizendo que o acesso está pronto, com o campo da
+     * senha em branco, para uma conta que não existe. Isso é pior que não
+     * mandar nada: queima o primeiro contato e gera suporte.
+     *
+     * Fica como `skipped` com o motivo visível, e não como falha: não há o que
+     * retentar enquanto a entrega estiver desligada.
+     */
+    const faltando = await variaveisObrigatoriasFaltando(
+      item.template_key,
+      item.product_id,
+      item.payload_json ?? {},
+    );
+    if (faltando.length > 0) {
+      return {
+        estado: 'skipped',
+        motivo: `template ${item.template_key} promete ${faltando.join(', ')} e o valor não veio — a conta provavelmente não foi criada (entrega desligada?)`,
+      };
+    }
+
     const r = await renderizarTemplate({
       key: item.template_key,
       productId: item.product_id,
@@ -395,6 +419,35 @@ async function enviarItem(item: {
 
   if (!envio.enviado) throw new Error(envio.motivo ?? 'envio falhou sem motivo');
   return { estado: 'sent' };
+}
+
+/**
+ * Variáveis sem as quais a mensagem mente para o cliente.
+ *
+ * Só as que carregam credencial entram. Um `{{Nome}}` vazio deixa o texto
+ * esquisito; um `{{Senha}}` vazio entrega instruções de acesso que não
+ * funcionam. A lista é curta de propósito — bloquear por qualquer variável
+ * vazia transformaria um detalhe cosmético em e-mail não enviado.
+ */
+const VARIAVEIS_CRITICAS = new Set(['Senha', 'Código']);
+
+async function variaveisObrigatoriasFaltando(
+  key: string,
+  productId: string,
+  vars: Record<string, string>,
+): Promise<string[]> {
+  const { data } = await supabaseService
+    .from('email_templates')
+    .select('variables')
+    .eq('key', key)
+    .eq('product_id', productId)
+    .maybeSingle();
+
+  const declaradas = (data as { variables: string[] | null } | null)?.variables ?? [];
+
+  return declaradas
+    .map((v) => v.replace(/[{}]/g, '').trim())
+    .filter((nome) => VARIAVEIS_CRITICAS.has(nome) && !vars[nome]);
 }
 
 async function lerMarca(productId: string): Promise<{ id: string; marca: Marca } | null> {
