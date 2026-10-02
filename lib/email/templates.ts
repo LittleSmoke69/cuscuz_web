@@ -46,10 +46,17 @@ interface LinhaTemplate {
   enabled: boolean;
   toggleable: boolean;
   sample_vars: Record<string, string> | null;
+  /*
+   * Gatilho e eventos vêm da LINHA, não só do catálogo do código. Template
+   * criado por migration (`refund_requested`) não existe no catálogo, e sem
+   * estas duas colunas a tela não teria como dizer quando ele dispara.
+   */
+  trigger_desc: string | null;
+  events: string[] | null;
 }
 
 const COLUNAS =
-  'id, product_id, key, name, variables, subject, body_html, use_brand_layout, enabled, toggleable, sample_vars';
+  'id, product_id, key, name, variables, subject, body_html, use_brand_layout, enabled, toggleable, sample_vars, trigger_desc, events';
 
 function doCodigo(key: string): TemplateResolvido | null {
   const d: TemplatePadrao | undefined = TEMPLATES_PADRAO[key];
@@ -159,9 +166,13 @@ export async function listarTemplates(productId: string | null) {
   const chaves = new Set([...Object.keys(TEMPLATES_PADRAO), ...linhas.map((l) => l.key)]);
 
   return [...chaves].sort().map((key) => {
-    const doProduto = linhas.find((l) => l.product_id === productId);
+    // Filtra por CHAVE também. Sem isso `doProduto` era a primeira linha
+    // qualquer do produto, e a coluna "origem" dizia "padrão" para templates
+    // que o produto tem próprios — a tela afirmava que editar ali não mudaria
+    // nada, justamente onde mudaria.
+    const doProduto = linhas.find((l) => l.product_id === productId && l.key === key);
     const padrao = linhas.find((l) => l.product_id === null && l.key === key);
-    const escolhida = linhas.find((l) => l.product_id === productId && l.key === key) ?? padrao;
+    const escolhida = doProduto ?? padrao;
     const def = TEMPLATES_PADRAO[key];
 
     return {
@@ -172,8 +183,12 @@ export async function listarTemplates(productId: string | null) {
       enabled: escolhida ? escolhida.enabled : true,
       toggleable: escolhida?.toggleable ?? def?.toggleable ?? true,
       variables: escolhida?.variables ?? def?.variables ?? [],
-      trigger: def?.trigger ?? null,
-      origem: doProduto && doProduto.key === key ? 'produto' : escolhida ? 'padrao' : 'codigo',
+      // A linha vem primeiro: template criado por migration não existe no
+      // catálogo do código, e sem isto ficaria sem explicação de gatilho na
+      // tela — que é justamente a coluna que diz quando ele dispara.
+      trigger: escolhida?.trigger_desc ?? def?.trigger ?? null,
+      events: escolhida?.events ?? def?.events ?? [],
+      origem: doProduto ? 'produto' : escolhida ? 'padrao' : 'codigo',
       personalizavel: true,
     };
   });

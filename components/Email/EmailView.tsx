@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Plus, RefreshCw } from 'lucide-react';
+import { Download, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { shellInput, shellLabel, shellPanel, shellPrimaryButton, shellSecondaryButton, shellTabActive, shellTabInactive } from '@/lib/shellStyles';
 import { ATRASOS, CORPO_PADRAO, EVENTOS, VARIAVEIS, rotuloDoAtraso, rotuloDoEvento } from '@/lib/email/eventos';
 import EditorTemplate from '@/components/Email/EditorTemplate';
@@ -18,6 +18,7 @@ interface TemplateLinha {
   toggleable: boolean;
   variables: string[];
   trigger: string | null;
+  events: string[];
   origem: 'produto' | 'padrao' | 'codigo';
 }
 
@@ -39,6 +40,18 @@ const ORIGEM: Record<TemplateLinha['origem'], { rotulo: string; titulo: string }
 };
 
 type Aba = 'templates' | 'contas' | 'campanhas' | 'envios' | 'importar';
+
+/**
+ * Abas em que "todos os produtos" não é um estado possível.
+ *
+ * Desde a 0012 todo template pertence a um produto — não existe mais linha com
+ * `product_id` nulo. Com "Padrão (todos os produtos)" selecionado, a lista
+ * mostrava a reserva do CÓDIGO: textos que não existem no banco, que nenhum
+ * produto usa como estão e que não há o que salvar. E, como não há produto,
+ * o editor não abria — a tela parecia quebrada e não estava, estava num estado
+ * que deixou de existir.
+ */
+const EXIGEM_PRODUTO: Aba[] = ['templates', 'campanhas'];
 
 export default function EmailView() {
   const [aba, setAba] = useState<Aba>('templates');
@@ -81,6 +94,19 @@ export default function EmailView() {
     if (aba === 'templates') void carregarTemplates(produto);
     if (aba === 'campanhas') void carregarCampanhas(produto);
   }, [aba, produto, carregarTemplates, carregarCampanhas]);
+
+  /*
+   * Entrar numa aba que exige produto já escolhe o primeiro.
+   *
+   * Sem isso a pessoa chega numa lista inerte e precisa descobrir sozinha que
+   * o seletor lá em cima é o que destrava a edição. Escolher por ela custa
+   * nada e tira o passo invisível.
+   */
+  useEffect(() => {
+    if (EXIGEM_PRODUTO.includes(aba) && !produto && produtos.length > 0) {
+      setProduto(produtos[0]!.slug);
+    }
+  }, [aba, produto, produtos]);
 
   async function importar(slug: string) {
     setErro(null); setAviso(null); setOcupado(true);
@@ -159,7 +185,7 @@ export default function EmailView() {
           aria-label="Produto"
           className="rounded-lg border border-[var(--input-border)] bg-[var(--input-bg)] px-3 py-2 text-sm"
         >
-          <option value="">Padrão (todos os produtos)</option>
+          {!EXIGEM_PRODUTO.includes(aba) && <option value="">Todos os produtos</option>}
           {produtos.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
         </select>
       </div>
@@ -175,9 +201,8 @@ export default function EmailView() {
       {aba === 'templates' && (
         <section className={shellPanel}>
           <p className="mb-4 max-w-3xl text-sm leading-relaxed text-muted">
-            {produto
-              ? 'Clique no nome para editar. O texto é só deste produto — os outros não são afetados.'
-              : 'Escolha um produto acima para editar os textos dele. Cada SaaS tem o conjunto completo e independente.'}
+            Clique em qualquer linha para editar. O texto é só deste produto —
+            os outros não são afetados.
           </p>
 
           {!templates ? (
@@ -189,22 +214,23 @@ export default function EmailView() {
                   <tr>
                     <th className="px-3 py-3">Template</th>
                     <th className="px-3 py-3">Assunto</th>
+                    <th className="px-3 py-3">Dispara em</th>
                     <th className="px-3 py-3">Origem</th>
                     <th className="px-3 py-3">Ativo</th>
+                    <th className="px-3 py-3"><span className="sr-only">Editar</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {templates.map((t) => (
-                    <tr key={t.key} className="border-t border-[var(--card-border)] align-top">
+                    <tr
+                      key={t.key}
+                      onClick={() => produto && setEditando(t.key)}
+                      className={`border-t border-[var(--card-border)] align-top ${
+                        produto ? 'cursor-pointer transition hover:bg-surface-hover' : ''
+                      }`}
+                    >
                       <td className="px-3 py-3">
-                        {produto ? (
-                          <button type="button" onClick={() => setEditando(t.key)}
-                            className="text-left font-medium underline-offset-2 hover:underline">
-                            {t.name}
-                          </button>
-                        ) : (
-                          <span className="font-medium">{t.name}</span>
-                        )}
+                        <span className="font-medium">{t.name}</span>
                         <code className="block text-xs text-muted-foreground">{t.key}</code>
                         {t.trigger && (
                           <p className="mt-1 max-w-[260px] text-xs leading-snug text-muted-foreground">{t.trigger}</p>
@@ -214,6 +240,27 @@ export default function EmailView() {
                         <span className="block max-w-[260px] truncate">{t.subject}</span>
                         {t.variables.length > 0 && (
                           <span className="mt-1 block text-xs text-muted-foreground">{t.variables.join(' ')}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3">
+                        {t.events.length > 0 ? (
+                          <span className="flex flex-wrap gap-1">
+                            {t.events.map((e) => (
+                              <span
+                                key={e}
+                                className="rounded bg-[var(--cz-accent-bg)] px-1.5 py-0.5 text-xs"
+                              >
+                                {rotuloDoEvento(e)}
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          <span
+                            className="text-xs text-muted-foreground"
+                            title="Não é disparado por evento de faturamento — sai quando o produto pede, como na recuperação de senha"
+                          >
+                            sob demanda
+                          </span>
                         )}
                       </td>
                       <td className="px-3 py-3">
@@ -229,6 +276,21 @@ export default function EmailView() {
                             não desligável
                           </span>
                         )}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {/*
+                          Botão de verdade, e não só a linha clicável: a linha
+                          serve ao mouse, e quem navega por teclado precisa de
+                          algo que receba foco e responda a Enter.
+                        */}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setEditando(t.key); }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--card-border)] px-2.5 py-1.5 text-xs font-medium text-muted transition hover:bg-surface-hover hover:text-foreground"
+                        >
+                          <Pencil size={13} aria-hidden />
+                          Editar
+                        </button>
                       </td>
                     </tr>
                   ))}

@@ -116,12 +116,24 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ key:
       async () => {
         const { data: atual } = await supabaseService
           .from('email_templates')
-          .select('id, subject, body_html')
+          .select('id, name, description, subject, body_html, variables, toggleable, trigger_desc, events, sample_vars, origem')
           .eq('key', key)
           .or(productId ? `product_id.eq.${productId}` : 'product_id.is.null')
           .maybeSingle();
 
-        const anterior = atual as { id: string; subject: string; body_html: string } | null;
+        const anterior = atual as {
+          id: string;
+          name: string;
+          description: string | null;
+          subject: string;
+          body_html: string;
+          variables: string[] | null;
+          toggleable: boolean;
+          trigger_desc: string | null;
+          events: string[] | null;
+          sample_vars: Record<string, string> | null;
+          origem: string;
+        } | null;
 
         if (anterior) {
           await supabaseService.from('email_template_revisions').insert({
@@ -132,21 +144,33 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ key:
           });
         }
 
+        /*
+         * Os metadados vêm da LINHA que já existe, e só depois do código.
+         *
+         * Antes a ordem era "corpo da requisição → catálogo do código", e o
+         * catálogo não conhece template criado por migration — `refund_requested`
+         * nasceu assim. Salvar uma edição do assunto reescrevia `events` com o
+         * array vazio do `def?.events ?? []`, e o template parava de disparar
+         * em silêncio: nada falha, o e-mail só nunca mais sai. A edição do
+         * texto não pode mexer no gatilho.
+         */
         const linha = {
           product_id: productId,
           key,
-          name: body.name ?? def?.name ?? key,
-          description: def?.description ?? null,
-          variables: body.variables ?? def?.variables ?? [],
+          name: body.name ?? anterior?.name ?? def?.name ?? key,
+          description: anterior?.description ?? def?.description ?? null,
+          variables: body.variables ?? anterior?.variables ?? def?.variables ?? [],
           subject: body.subject,
           body_html: body.body_html,
           use_brand_layout: body.use_brand_layout,
           enabled: body.enabled,
-          toggleable: def?.toggleable ?? true,
-          trigger_desc: def?.trigger ?? null,
-          events: def?.events ?? [],
-          sample_vars: def?.sample ?? {},
-          origem: def ? 'padrao' : 'proprio',
+          toggleable: anterior?.toggleable ?? def?.toggleable ?? true,
+          trigger_desc: anterior?.trigger_desc ?? def?.trigger ?? null,
+          events: anterior?.events ?? def?.events ?? [],
+          sample_vars: anterior?.sample_vars ?? def?.sample ?? {},
+          // Linha tocada no painel passa a ser do produto; sem linha anterior,
+          // o que nasce do catálogo continua marcado como herdado.
+          origem: anterior ? 'proprio' : def ? 'padrao' : 'proprio',
           updated_by: ctx.userId,
           updated_at: new Date().toISOString(),
         };
