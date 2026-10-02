@@ -47,6 +47,18 @@ function json(status: number, corpo: unknown) {
 /** Mesma resposta para gateway inexistente e produto inexistente. */
 const NAO_ENCONTRADO = () => json(404, { ok: false, error: 'Not found' });
 
+/*
+ * Os dois segmentos vêm da URL e viram valor de filtro na consulta. Slug é um
+ * identificador curto e previsível, então vale exigir o formato antes de
+ * chegar ao banco: barra o que é obviamente forjado e evita depender de o
+ * cliente do Postgres escapar tudo corretamente para sempre.
+ */
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+function slugsValidos(gateway: string, produto: string): boolean {
+  return SLUG_RE.test(gateway) && SLUG_RE.test(produto);
+}
+
 async function autenticar(
   endpoint: EndpointResolvido,
   rawBody: string,
@@ -87,6 +99,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const sp = req.nextUrl.searchParams;
 
   // 2. endpoint pelo caminho
+  if (!slugsValidos(gateway, productSlug)) return NAO_ENCONTRADO();
   const endpoint = await resolverEndpoint(gateway, productSlug);
   if (!endpoint) return NAO_ENCONTRADO();
 
@@ -136,13 +149,25 @@ export async function POST(req: NextRequest, { params }: Params) {
 }
 
 /**
- * GET — sonda. A Cakto e a Kiwify batem na URL para validar o cadastro, e o
- * GLeads já expõe o mesmo comportamento. Não autentica e não revela nada além
- * de "este endereço existe".
+ * GET — sonda. A Cakto e a Kiwify batem na URL para validar o cadastro.
+ *
+ * AUTENTICADA, ao contrário da sonda equivalente do GLeads. Sem token, a
+ * resposta 200-ou-404 contava a quem perguntasse QUAIS pares (gateway,
+ * produto) existem — um enumerador gratuito de quais SaaS a agência opera e
+ * por onde cada um cobra. Como o gateway valida a URL que ele mesmo tem
+ * cadastrada, e essa URL já contém o token, exigir autenticação aqui não
+ * custa nada a ele.
  */
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   const { gateway, productSlug } = await params;
+  if (!slugsValidos(gateway, productSlug)) return NAO_ENCONTRADO();
+
   const endpoint = await resolverEndpoint(gateway, productSlug);
   if (!endpoint) return NAO_ENCONTRADO();
+
+  const auth = await autenticar(endpoint, '', req.nextUrl.searchParams, req.headers);
+  // 404, não 401: sem token, nem a existência do endereço é confirmada.
+  if (!auth.ok) return NAO_ENCONTRADO();
+
   return json(200, { ok: true, status: 'pronto' });
 }

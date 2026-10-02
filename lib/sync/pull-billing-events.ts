@@ -27,7 +27,9 @@ import { processarEvento } from '@/lib/ingest/process-event';
  */
 
 export interface EventoRemoto {
-  id: string;
+  /** `id` na rota legada, `external_event_id` no contrato v1. */
+  id?: string;
+  external_event_id?: string;
   event: string;
   env: 'prod' | 'test';
   order_id: string | null;
@@ -44,10 +46,31 @@ export interface ResultadoSync {
   detalhe?: string;
 }
 
+/**
+ * Escolhe a rota de exportação conforme o que o produto DECLAROU no handshake.
+ *
+ * `contract_version >= 1` → a rota padronizada do contrato.
+ * Caso contrário → a rota legada do GLeads, que existe desde antes do Cuscuz e
+ * continua servindo enquanto o produto não implementa o contrato.
+ *
+ * Isto é o que mantém "plugar um SaaS novo" como um INSERT: nenhum lugar do
+ * código pergunta QUAL produto é, só o que ele sabe fazer.
+ */
+export function escolherCaminho(contractVersion: number, capabilities: string[]): string | null {
+  if (contractVersion >= 1) {
+    return capabilities.includes('export_events')
+      ? '/api/internal/cuscuz/v1/billing-events'
+      : null;
+  }
+  return '/api/internal/webhook-events';
+}
+
 export async function puxarEventosDoProduto(params: {
   productId: string;
   productSlug: string;
   baseUrl: string;
+  contractVersion?: number;
+  capabilities?: string[];
   caminho?: string;
   limite?: number;
 }): Promise<ResultadoSync> {
@@ -92,9 +115,19 @@ export async function puxarEventosDoProduto(params: {
   if (!gatewayId) return finalizar({ ...base, detalhe: 'gateway cakto não cadastrado' });
 
   const limite = Math.min(params.limite ?? 100, 100);
-  const caminho = `${params.caminho ?? '/api/internal/webhook-events'}?limit=${limite}&env=all`;
+  const rota =
+    params.caminho ??
+    escolherCaminho(params.contractVersion ?? 0, params.capabilities ?? []);
 
-  const resposta = await chamarProduto<{ events?: EventoRemoto[] }>({
+  // Produto que não declarou exportação de eventos é PULADO, não é erro: o
+  // ZapFlows, por exemplo, não tem faturamento nenhum.
+  if (!rota) {
+    return finalizar({ ...base, detalhe: 'produto não exporta eventos de faturamento' });
+  }
+
+  const caminho = `${rota}?limit=${limite}&env=all`;
+
+  const resposta = await chamarProduto<{ events?: EventoRemoto[]; items?: EventoRemoto[] }>({
     productId: params.productId,
     baseUrl: params.baseUrl,
     caminho,
@@ -104,7 +137,9 @@ export async function puxarEventosDoProduto(params: {
     return finalizar({ ...base, erros: 1, detalhe: resposta.error ?? `HTTP ${resposta.status}` });
   }
 
-  const eventos = resposta.data?.events ?? [];
+  // O contrato v1 devolve `items`; a rota legada do GLeads devolve `events`.
+  // Normaliza aqui para o resto não precisar saber de qual veio.
+  const eventos = resposta.data?.items ?? resposta.data?.events ?? [];
   base.vistos = eventos.length;
 
   for (const ev of eventos) {
@@ -123,7 +158,7 @@ export async function puxarEventosDoProduto(params: {
         headers: {},
         query: {},
         ingestSource: 'pull',
-        externalEventId: ev.id,
+        externalEventId: ev.external_event_id ?? ev.id ?? null,
         receivedAt: ev.created_at,
       });
 

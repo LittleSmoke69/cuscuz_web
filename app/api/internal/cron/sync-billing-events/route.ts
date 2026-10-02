@@ -22,13 +22,19 @@ async function executar(req: NextRequest) {
 
   const { data, error } = await supabaseService
     .from('products')
-    .select('id, slug, name, base_url, is_active')
+    .select('id, slug, name, base_url, is_active, contract_version, capabilities_json')
     .eq('is_active', true)
     .order('sort_order');
 
   if (error) return fail(500, `Falha ao listar produtos: ${error.message}`);
 
-  const produtos = (data ?? []) as { id: string; slug: string; base_url: string }[];
+  const produtos = (data ?? []) as {
+    id: string;
+    slug: string;
+    base_url: string;
+    contract_version: number;
+    capabilities_json: string[] | null;
+  }[];
   const resultados: ResultadoSync[] = [];
 
   for (const p of produtos) {
@@ -39,6 +45,8 @@ async function executar(req: NextRequest) {
           productId: p.id,
           productSlug: p.slug,
           baseUrl: p.base_url,
+          contractVersion: p.contract_version ?? 0,
+          capabilities: Array.isArray(p.capabilities_json) ? p.capabilities_json : [],
         }),
       );
     } catch (e) {
