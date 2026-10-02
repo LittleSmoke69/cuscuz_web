@@ -20,7 +20,7 @@ import { chamarProduto } from '@/lib/connector/client';
 export type ResultadoEntrega =
   | {
       entregue: true;
-      via: 'apply' | 'conta' | 'replay_raw';
+      via: 'apply' | 'conta' | 'revogacao' | 'replay_raw';
       externalUserId: string | null;
       /** Senha inicial, quando a conta foi criada agora. Só trafega até o e-mail. */
       senhaInicial?: string | null;
@@ -366,6 +366,77 @@ async function marcarEntregue(eventoId: string, productId: string): Promise<void
     .from('billing_events')
     .update({ delivered_at: new Date().toISOString(), delivered_product_id: productId })
     .eq('id', eventoId);
+}
+
+/**
+ * Tira o acesso de quem pediu o dinheiro de volta.
+ *
+ * Só o acesso: a cota, as instâncias e os flows ficam como estão. Se o
+ * reembolso for negado — ou se o cliente voltar a comprar, o que reativa a
+ * conta na liberação — ele encontra tudo onde deixou. Apagar na hora do
+ * reembolso tornaria irreversível uma decisão que a Cakto ainda pode reverter.
+ */
+async function revogarPorConta(params: {
+  produto: ProdutoEntrega;
+  eventoId: string;
+  eventType: string;
+}): Promise<ResultadoEntrega> {
+  const { data: ev } = await supabaseService
+    .from('billing_events')
+    .select('customer_email, external_order_id')
+    .eq('id', params.eventoId)
+    .maybeSingle();
+
+  const info = ev as { customer_email: string | null; external_order_id: string | null } | null;
+  if (!info?.customer_email) return { entregue: false, motivo: 'evento sem e-mail de cliente' };
+
+  const { data: c } = await supabaseService
+    .from('product_accounts')
+    .select('id, external_user_id')
+    .eq('product_id', params.produto.id)
+    .eq('email_normalized', info.customer_email.trim().toLowerCase())
+    .maybeSingle();
+
+  const conta = c as { id: string; external_user_id: string | null } | null;
+
+  /*
+   * Sem conta espelhada não há o que revogar, e isso NÃO é erro: acontece com
+   * quem pediu reembolso antes de a entrega estar ligada. Tratar como falha
+   * encheria a tela de integração de vermelho em cima de um estado correto.
+   */
+  if (!conta?.external_user_id) {
+    return { entregue: false, motivo: `cliente não tem conta em ${params.produto.slug}` };
+  }
+
+  const r = await chamarProduto<{ is_active: boolean; mudou: boolean }>({
+    productId: params.produto.id,
+    baseUrl: params.produto.base_url,
+    caminho: `/api/internal/cuscuz/v1/users/${encodeURIComponent(conta.external_user_id)}/active`,
+    metodo: 'POST',
+    corpo: {
+      is_active: false,
+      // O motivo viaja junto para o produto poder registrar POR QUE o acesso
+      // caiu — "conta desativada" sem causa vira chamado de suporte.
+      motivo: `${params.eventType}${info.external_order_id ? ` · pedido ${info.external_order_id}` : ''}`,
+    },
+    timeoutMs: 30_000,
+  });
+
+  if (!r.ok) throw new Error(r.error ?? `o produto respondeu ${r.status} ao revogar o acesso`);
+
+  await supabaseService
+    .from('product_accounts')
+    .update({ is_active: false, last_synced_at: new Date().toISOString() })
+    .eq('id', conta.id);
+
+  await marcarEntregue(params.eventoId, params.produto.id);
+
+  return {
+    entregue: true,
+    via: 'revogacao',
+    externalUserId: conta.external_user_id,
+    detalhe: r.data?.mudou === false ? 'conta já estava desativada' : 'acesso revogado',
+  };
 }
 
 /** Qual plano do produto esta oferta vende. NULL = oferta ainda não mapeada. */

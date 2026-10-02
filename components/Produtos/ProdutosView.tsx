@@ -52,6 +52,7 @@ const CAPACIDADE: Record<string, string> = {
   'account.change_plan': 'trocar plano',
   'account.activate_plan': 'liberar plano comprado',
   'account.adjust_quota': 'ajustar cota',
+  'account.set_active': 'cortar acesso no reembolso',
 };
 
 const MODO: Record<string, string> = {
@@ -98,7 +99,7 @@ export default function ProdutosView() {
     setErro(null);
     try {
       const res = await fetch(`/api/admin/products/${slug}`, {
-        method: 'PATCH',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ delivery_mode: modo }),
       });

@@ -76,7 +76,7 @@ export default function Ofertas() {
     setErro(null);
     try {
       const res = await fetch('/api/admin/integracao/ofertas', {
-        method: 'PATCH',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, [campo]: valor || null }),
       });

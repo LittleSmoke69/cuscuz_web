@@ -103,3 +103,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
     return handleAuthError(err);
   }
 }
+
+/**
+ * PUT é o mesmo handler.
+ *
+ * O proxy na frente dos apps da casa (BunkerWeb) só deixa passar
+ * GET|POST|HEAD|QUERY|PUT|DELETE|OPTIONS: PATCH volta 405 do proxy, sem chegar
+ * à aplicação, e a tela mostra um erro que não existe no código. A tela chama
+ * PUT; PATCH fica para quem chama sem passar pelo proxy.
+ */
+export const PUT = PATCH;
