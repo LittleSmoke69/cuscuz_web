@@ -68,18 +68,17 @@ async function tiposComTemplate(): Promise<Set<string>> {
  * Eventos sem e-mail, separando os dois casos que parecem iguais na tabela e
  * pedem ações opostas.
  *
- * O ZapTurboMax tem motor de e-mail próprio: numa compra dele, QUEM avisa o
- * cliente é ele, e o Cuscuz não ter mandado nada é o comportamento correto.
- * O GLeads e o ZapFlows não têm motor nenhum — ali o cliente pagou e não
- * recebeu, de verdade.
+ * Quem está em `email_mode = 'produto'` avisa o cliente pelo motor dele: o
+ * Cuscuz não ter mandado nada é o comportamento correto. Quem está em `cuscuz`
+ * e mesmo assim não mandou é um cliente que pagou e não recebeu.
  *
- * Misturar os dois produziria "146 eventos sem e-mail" e um impulso de
- * reprocessar tudo — que mandaria uma segunda cópia de cada aviso para 50
- * clientes do ZapTurboMax que já receberam o deles.
+ * Misturar os dois produziria "146 eventos sem e-mail" e o impulso de
+ * reprocessar tudo — que mandaria uma segunda cópia de cada aviso para os 50
+ * clientes do ZapTurboMax que já receberam a dele.
  */
 async function eventosSemEmail(
   produtoId: string | null,
-  porId: Map<string, { id: string; slug: string; name: string; architecture_json: { email?: string } | null }>,
+  porId: Map<string, { id: string; slug: string; name: string; email_mode: string }>,
 ) {
   const tipos = [...(await tiposComTemplate())];
   if (tipos.length === 0) return [];
@@ -138,7 +137,7 @@ async function eventosSemEmail(
     .slice(0, 50)
     .map((l) => {
       const p = porId.get(l.product_id);
-      const motorProprio = p?.architecture_json?.email === 'proprio';
+      const motorProprio = p?.email_mode === 'produto';
       return {
         id: l.id,
         produto: p ? { slug: p.slug, name: p.name } : null,
@@ -165,14 +164,14 @@ export async function GET(req: NextRequest) {
 
     const { data: produtosData } = await supabaseService
       .from('products')
-      .select('id, slug, name, architecture_json')
+      .select('id, slug, name, email_mode')
       .order('sort_order');
 
     const produtos = (produtosData ?? []) as {
       id: string;
       slug: string;
       name: string;
-      architecture_json: { email?: string } | null;
+      email_mode: string;
     }[];
     const porId = new Map(produtos.map((p) => [p.id, p]));
 
@@ -316,6 +315,7 @@ export async function GET(req: NextRequest) {
       return {
         slug: p.slug,
         name: p.name,
+        email_mode: p.email_mode,
         total: dele.length,
         enviados: dele.filter((l) => l.status === 'sent').length,
         pendentes: dele.filter((l) => l.status === 'pending' || l.status === 'processing').length,
@@ -339,7 +339,7 @@ export async function GET(req: NextRequest) {
     const semEmail = await eventosSemEmail(produtoId, porId);
 
     return ok({
-      produtos: produtos.map((p) => ({ slug: p.slug, name: p.name })),
+      produtos: produtos.map((p) => ({ slug: p.slug, name: p.name, email_mode: p.email_mode })),
       resumo,
       porProduto,
       linhas: todos,

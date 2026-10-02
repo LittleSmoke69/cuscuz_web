@@ -31,6 +31,7 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0013` | contadores de evento numa ida só ao banco |
 | `0014` | funções da visão geral e do faturamento |
 | `0015` | regra de roteamento, formato do id de usuário, planos e fila de e-mail |
+| `0016` | quem envia o e-mail de cada produto; marca do GLeads |
 
 ### Depois da `0015`
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { shellPanel, shellSecondaryButton } from '@/lib/shellStyles';
+import Remetente from '@/components/Email/Remetente';
 
 /**
  * Acompanhamento dos disparos: o que cada evento gerou, se saiu, e por onde.
@@ -112,6 +113,8 @@ export default function Envios({ produto }: { produto: string }) {
 
   return (
     <div className="space-y-5">
+      <Remetente />
+
       <section className={shellPanel}>
         <div className="mb-4 flex items-center justify-between gap-3">
           <p className="text-sm text-muted">

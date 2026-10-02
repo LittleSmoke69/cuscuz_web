@@ -60,6 +60,32 @@ export async function enfileirarEmailsDoEvento(
 
   const ev = data as EventoParaEmail | null;
   if (!ev?.product_id) return { enfileirados: 0, motivos: ['evento sem produto'] };
+
+  /*
+   * Quem envia é decisão do produto, e ela vem antes de qualquer outra coisa.
+   *
+   * O ZapTurboMax tem motor próprio e já avisa o cliente na mesma compra.
+   * Enfileirar aqui mandaria uma SEGUNDA cópia de cada aviso — e nem o dedup
+   * pegaria, porque os dois dedups vivem em bancos diferentes, cada um cego
+   * para o outro. É a mesma armadilha que existe hoje entre o
+   * `enqueueRecentGleadsBillingEvents()` do ZTM e o pull do Cuscuz.
+   *
+   * O evento continua gravado e aparece na tela de disparos marcado como
+   * "o próprio produto": acompanhar não é enviar.
+   */
+  const { data: prod } = await supabaseService
+    .from('products')
+    .select('email_mode')
+    .eq('id', ev.product_id)
+    .maybeSingle();
+
+  const modo = (prod as { email_mode: string } | null)?.email_mode ?? 'off';
+  if (modo === 'produto') {
+    return { enfileirados: 0, motivos: ['o próprio produto envia este e-mail'] };
+  }
+  if (modo === 'off') {
+    return { enfileirados: 0, motivos: ['envio de e-mail desligado para este produto'] };
+  }
   if (!ev.event_type || SEM_EMAIL.has(ev.event_type)) {
     return { enfileirados: 0, motivos: ['evento não dispara e-mail'] };
   }
