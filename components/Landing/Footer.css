@@ -1,0 +1,27 @@
+/* Landing — seção Footer. Escopado em `.lp` (ver base.css). */
+
+.lp .footer { border-top: 1px solid var(--line); padding-top: 64px; }
+.lp .footer__inner { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1.3fr; gap: 40px; }
+.lp .footer__brand { display: flex; flex-direction: column; gap: 16px; }
+.lp .footer__logo { height: 56px; width: auto; align-self: flex-start; }
+.lp .footer__brand p { color: var(--muted); font-size: 14.5px; max-width: 34ch; }
+.lp .footer__col { display: flex; flex-direction: column; gap: 10px; }
+.lp .footer__label { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
+.lp .footer__col a { color: var(--muted); font-size: 14.5px; transition: color 0.2s; overflow-wrap: anywhere; }
+.lp .footer__col a:hover { color: var(--accent-ink); }
+.lp .footer__bottom { position: relative; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding-block: 26px; margin-top: 56px; color: var(--dim); font-size: 13px; }
+.lp .footer__bottom::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--line); }
+.lp .footer__id { display: flex; flex-direction: column; gap: 4px; font-style: normal; line-height: 1.6; }
+.lp .footer__id strong { color: var(--muted); font-weight: 500; }
+.lp .footer__id a { transition: color 0.2s; }
+.lp .footer__id a:hover { color: var(--text); }
+.lp .footer__legal { align-self: flex-start; display: flex; gap: 20px; }
+.lp .footer__legal a:hover { color: var(--text); }
+@media (max-width: 960px) {
+  .lp .footer__inner { grid-template-columns: 1fr 1fr; }
+  .lp .footer__brand { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .lp .footer__inner { grid-template-columns: 1fr; }
+  .lp .footer__bottom { flex-direction: column; }
+}

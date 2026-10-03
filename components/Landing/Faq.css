@@ -1,0 +1,21 @@
+/* Landing — seção Faq. Escopado em `.lp` (ver base.css). */
+
+.lp .faqwrap { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: clamp(30px, 6vw, 80px); align-items: start; }
+.lp .faqwrap__head { display: flex; flex-direction: column; gap: 18px; position: sticky; top: 110px; }
+.lp .faq { display: flex; flex-direction: column; gap: 10px; }
+.lp .faq__item { background: var(--card); border: 1px solid var(--line); border-radius: 16px; transition: border-color 0.3s, background 0.3s; }
+.lp .faq__item[open] { border-color: rgba(var(--acc), 0.32); }
+.lp .faq__item summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 22px; font-size: 16.5px; font-weight: 500; letter-spacing: -0.01em; }
+.lp .faq__item summary::-webkit-details-marker { display: none; }
+.lp .faq__item summary::after {
+  content: "+"; flex: none; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 18px; font-weight: 400;
+  border: 1px solid var(--line-2); color: var(--muted);
+  transition: transform 0.35s var(--ease), background 0.3s, color 0.3s;
+}
+.lp .faq__item[open] summary::after { transform: rotate(45deg); background: var(--yellow); color: var(--navy); border-color: transparent; }
+.lp .faq__item p { padding: 0 22px 22px; color: var(--muted); font-size: 15px; line-height: 1.65; max-width: 62ch; }
+@media (max-width: 960px) {
+  .lp .faqwrap { grid-template-columns: 1fr; }
+  .lp .faqwrap__head { position: static; }
+}

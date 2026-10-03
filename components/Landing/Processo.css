@@ -1,0 +1,68 @@
+/* Landing — seção Processo. Escopado em `.lp` (ver base.css). */
+
+.lp .timeline { position: relative; display: flex; flex-direction: column; gap: 28px; padding-block: 10px; }
+.lp .timeline__rail { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--line); }
+.lp .timeline__fill { position: absolute; left: 0; top: 0; width: 100%; height: var(--fill, 0%); border-radius: 2px; background: linear-gradient(180deg, rgba(var(--acc), 0.2), var(--yellow)); box-shadow: 0 0 14px rgba(var(--acc), 0.55); }
+.lp .tstep { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 90px; }
+.lp .tstep + .tstep { margin-top: -150px; }
+.lp .tstep__node {
+  position: absolute; left: 50%; top: 28px; z-index: 2;
+  width: 52px; height: 52px; margin-left: -26px;
+  border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 600; letter-spacing: 0.02em;
+  background: var(--bg); color: var(--dim);
+  border: 1px solid var(--line-2);
+  transition: background 0.5s var(--ease), color 0.5s, border-color 0.5s, box-shadow 0.5s, transform 0.5s var(--ease);
+}
+.lp .tstep.is-active .tstep__node { background: var(--yellow); color: var(--navy); border-color: transparent; box-shadow: 0 0 0 6px rgba(var(--acc), 0.12), 0 10px 30px -8px rgba(var(--acc), 0.8); transform: scale(1.06); }
+.lp .tstep__card {
+  position: relative; overflow: hidden;
+  grid-column: 1;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: 28px;
+  display: flex; flex-direction: column; gap: 14px;
+  opacity: 0.55; transform: translateY(16px);
+  transition: border-color 0.5s, opacity 0.6s var(--ease), transform 0.6s var(--ease);
+}
+.lp .tstep:nth-child(odd) .tstep__card { grid-column: 2; }
+.lp .tstep__card::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(70% 60% at 100% 0%, rgba(var(--acc), 0.1), transparent 65%); opacity: 0; transition: opacity 0.6s; }
+.lp .tstep.is-active .tstep__card { opacity: 1; transform: none; border-color: rgba(var(--acc), 0.3); }
+.lp .tstep.is-active .tstep__card::before { opacity: 1; }
+.lp .tstep__top { display: flex; align-items: center; gap: 12px; }
+.lp .tstep__title { font-size: clamp(21px, 2vw, 26px); font-weight: 500; letter-spacing: -0.025em; }
+.lp .tstep__desc { color: var(--muted); font-size: 15px; line-height: 1.6; }
+.lp .tstep__out { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); margin-top: 4px; }
+.lp .tstep__lbl { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.lp .bt__icon { width: 38px; height: 38px; flex: none; border-radius: 11px; display: grid; place-items: center; color: var(--accent-ink); background: rgba(var(--acc), 0.1); border: 1px solid rgba(var(--acc), 0.26); }
+.lp .bt__icon svg { width: 18px; height: 18px; }
+.lp .bt__num { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-ink); }
+.lp .bt__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lp .bt__chips span { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 6px 11px; }
+.lp .bt--cta {
+  margin-top: 48px;
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 30px 34px; border-radius: var(--radius-lg);
+  background:
+    radial-gradient(60% 140% at 100% 50%, rgba(var(--acc), 0.16), transparent 60%),
+    var(--card);
+  border: 1px solid rgba(var(--acc), 0.25);
+}
+.lp .bt__ctatext h3 { font-size: clamp(22px, 2.3vw, 30px); font-weight: 500; letter-spacing: -0.03em; }
+.lp .bt__ctatext p { color: var(--muted); margin-top: 6px; }
+@media (max-width: 960px) {
+  .lp .timeline__rail { left: 26px; }
+  .lp .tstep { grid-template-columns: 1fr; gap: 0; padding-left: 74px; }
+  .lp .tstep + .tstep { margin-top: 0; }
+  .lp .tstep__node { left: 26px; top: 22px; }
+  .lp .tstep__card, .lp .tstep:nth-child(odd) .tstep__card { grid-column: 1; }
+}
+@media (max-width: 720px) {
+  .lp .tstep { padding-left: 58px; }
+  .lp .timeline__rail { left: 20px; }
+  .lp .tstep__node { left: 20px; width: 42px; height: 42px; margin-left: -21px; font-size: 13px; }
+  .lp .tstep__card { padding: 22px; }
+  .lp .bt--cta { flex-direction: column; align-items: flex-start; padding: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp .tstep__card { opacity: 1; transform: none; }
+}

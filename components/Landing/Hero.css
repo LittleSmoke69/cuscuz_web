@@ -1,0 +1,101 @@
+/* Landing — seção Hero. Escopado em `.lp` (ver base.css). */
+
+.lp .hero { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; position: relative; overflow: hidden; text-align: center; }
+.lp .hero__inner { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 26px; padding-top: 100px; padding-bottom: 60px; }
+.lp .hero__title {
+  font-size: clamp(44px, 8vw, 104px);
+  font-weight: 400; letter-spacing: -0.048em; line-height: 0.98;
+  background: linear-gradient(180deg, #ffffff 38%, #c9d3ea 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: #fff;
+}
+.lp .hero__title .serif { font-size: 1.12em; letter-spacing: -0.01em; padding-right: 0.06em; }
+.lp .hero__title .grad {
+  background: linear-gradient(180deg, #fff6c4 8%, #fdd92c 55%, #f0b800 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 30px rgba(var(--acc), 0.28));
+}
+html[data-theme="light"] .lp .hero__title { background: linear-gradient(180deg, #030d24 40%, #2a3a5e 100%); -webkit-background-clip: text; background-clip: text; }
+html[data-theme="light"] .lp .hero__title .grad {
+  -webkit-text-fill-color: var(--navy); color: var(--navy); filter: none;
+  background: linear-gradient(transparent 60%, var(--yellow) 60%, var(--yellow) 86%, transparent 86%);
+  -webkit-background-clip: border-box; background-clip: border-box;
+}
+.lp .hero__text { color: var(--muted); font-size: clamp(16px, 1.5vw, 19px); max-width: 58ch; }
+.lp .hero__text .serif { color: var(--text); font-size: 1.16em; }
+.lp .hero__actions { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.lp .hero::after {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(closest-side at 50% 42%, rgba(var(--blue-glow), 0.38), transparent 72%),
+    radial-gradient(40% 30% at 50% 58%, rgba(var(--acc), 0.08), transparent 70%);
+  animation: heroBreath 11s ease-in-out infinite;
+}
+.lp .hero__bg { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.lp .hero__lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+@property --pillang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.lp .statuspill {
+  position: relative; display: inline-flex; align-items: center; gap: 10px;
+  font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text);
+  padding: 9px 17px 9px 14px; border-radius: 999px;
+  border: 1px solid rgba(var(--acc), 0.24);
+  background: linear-gradient(180deg, rgba(var(--acc), 0.12), rgba(var(--acc), 0.03));
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 28px rgba(var(--acc), 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.lp .statuspill::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+  background: conic-gradient(from var(--pillang), transparent 0turn, transparent 0.52turn, rgba(255, 240, 170, 0.95) 0.7turn, #fdd92c 0.79turn, transparent 0.92turn, transparent 1turn);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: pillRing 5s linear infinite; pointer-events: none;
+}
+@keyframes pillRing { to { --pillang: 360deg; } }
+.lp .statuspill i { position: relative; width: 8px; height: 8px; flex: none; border-radius: 50%; background: radial-gradient(circle at 34% 32%, #fffbe0, #fdd92c 60%, #e0b000); box-shadow: 0 0 10px rgba(var(--acc), 0.9); }
+.lp .statuspill i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid rgba(var(--acc), 0.7); animation: pillPing 2.6s ease-out infinite; }
+@keyframes pillPing { 0% { transform: scale(0.65); opacity: 0.85; } 75% { opacity: 0; } 100% { transform: scale(2.4); opacity: 0; } }
+.lp .hero__badges { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.lp .hbadge {
+  position: absolute; top: 50%; left: 50%;
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 10px 16px; border-radius: 12px;
+  font-size: 13.5px; font-weight: 500; white-space: nowrap;
+  color: var(--text);
+  background: rgba(7, 22, 52, 0.6);
+  border: 1px solid rgba(var(--acc), 0.22);
+  backdrop-filter: blur(8px);
+  transform: translate(-50%, -50%) translate(var(--x), var(--y)) translateY(var(--py, 0px)) translate(var(--px, 0px), var(--pym, 0px));
+  transition: transform 0.5s var(--ease);
+  animation: floaty 7s ease-in-out infinite;
+}
+html[data-theme="light"] .lp .hbadge { background: rgba(255, 255, 255, 0.75); border-color: var(--line-2); box-shadow: 0 10px 30px -18px rgba(3, 13, 36, 0.4); }
+.lp .hbadge i { width: 7px; height: 7px; border-radius: 2px; background: var(--yellow); box-shadow: 0 0 10px -1px var(--yellow); }
+.lp .hbadge:nth-child(2) { animation-delay: -1.6s; }
+.lp .hbadge:nth-child(3) { animation-delay: -3.2s; }
+.lp .hbadge:nth-child(4) { animation-delay: -4.8s; }
+@property --py { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes floaty { 0%, 100% { --py: -8px; } 50% { --py: 8px; } }
+.lp .scrollcue {
+  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  color: var(--dim); transition: color 0.3s var(--ease);
+}
+.lp .scrollcue:hover { color: var(--text); }
+@media (max-height: 820px), (max-width: 900px) { .lp .scrollcue { display: none; } }
+.lp .scrollcue__txt { font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; }
+.lp .scrollcue__line { position: relative; width: 1px; height: 46px; background: linear-gradient(180deg, var(--line-2), transparent); overflow: hidden; }
+.lp .scrollcue__line i { position: absolute; left: 0; top: 0; width: 1px; height: 42%; background: linear-gradient(180deg, transparent, var(--yellow)); animation: cueTravel 2.2s var(--ease) infinite; }
+@keyframes cueTravel { 0% { transform: translateY(-110%); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(255%); opacity: 0; } }
+@media (max-width: 1100px) {
+  .lp .hbadge { display: none; }
+}
+@media (max-width: 720px) {
+  .lp .hero__inner { padding-top: 110px; }
+  .lp .hero__actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 340px; }
+  .lp .hero__actions .btn { justify-content: center; }
+  .lp .hero__actions .btn--primary { justify-content: space-between; padding-left: 22px; }
+}

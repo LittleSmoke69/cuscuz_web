@@ -1,0 +1,66 @@
+/* Landing — seção Contato. Escopado em `.lp` (ver base.css). */
+
+.lp .cta {
+  position: relative; overflow: hidden;
+  display: grid; grid-template-columns: 1.05fr 0.95fr; gap: clamp(30px, 5vw, 70px); align-items: center;
+  padding: clamp(30px, 5vw, 64px);
+  border-radius: 28px;
+  background:
+    radial-gradient(70% 90% at 100% 0%, rgba(var(--acc), 0.14), transparent 60%),
+    radial-gradient(60% 80% at 0% 100%, rgba(var(--blue-glow), 0.3), transparent 60%),
+    var(--card);
+  border: 1px solid var(--line-2);
+}
+.lp .rings { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 0; }
+.lp .rings span { position: absolute; border: 1px solid var(--line); border-radius: 50%; aspect-ratio: 1; }
+.lp .rings--cta { place-items: end; }
+.lp .rings--cta span:nth-child(1) { width: 380px; right: -120px; bottom: -160px; }
+.lp .rings--cta span:nth-child(2) { width: 640px; right: -250px; bottom: -290px; }
+.lp .rings--cta span:nth-child(3) { width: 900px; right: -380px; bottom: -420px; }
+.lp .cta__text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 22px; }
+.lp .cta__title { font-size: clamp(32px, 4.2vw, 54px); font-weight: 400; letter-spacing: -0.04em; line-height: 1.04; }
+.lp .perks { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.lp .perks li { display: flex; align-items: center; gap: 14px; }
+.lp .perks__ico { width: 42px; height: 42px; flex: none; border-radius: 12px; display: grid; place-items: center; color: var(--accent-ink); background: rgba(var(--acc), 0.1); border: 1px solid rgba(var(--acc), 0.26); }
+.lp .perks__ico svg { width: 19px; height: 19px; }
+.lp .perks__t { display: flex; flex-direction: column; color: var(--muted); font-size: 14.5px; }
+.lp .perks__t strong { color: var(--text); font-weight: 500; font-size: 16px; }
+.lp .cform {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 26px; border-radius: 22px;
+  background: var(--bg); border: 1px solid var(--line-2);
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.7);
+}
+html[data-theme="light"] .lp .cform { box-shadow: 0 30px 70px -40px rgba(3, 13, 36, 0.35); }
+.lp .cform__head { display: flex; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.lp .cform__head img { width: 30px; height: 30px; padding: 6px; border-radius: 9px; background: var(--navy); object-fit: contain; }
+.lp .cform__head .mklive { margin-left: auto; }
+.lp .cform__f { display: flex; flex-direction: column; gap: 7px; border: 0; }
+.lp .cform__f > span, .lp .cform__f legend { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); margin-bottom: 1px; }
+.lp .cform__f input, .lp .cform__f textarea {
+  width: 100%; padding: 12px 14px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--line);
+  font-size: 15px; outline: none; resize: vertical;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.lp .cform__f input::placeholder, .lp .cform__f textarea::placeholder { color: var(--dim); }
+.lp .cform__f input:focus, .lp .cform__f textarea:focus { border-color: rgba(var(--acc), 0.6); box-shadow: 0 0 0 4px rgba(var(--acc), 0.1); }
+.lp .cform__f input.is-err { border-color: #ff6b6b; }
+.lp .cform__chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+.lp .cform__chips label { cursor: pointer; }
+.lp .cform__chips input { position: absolute; opacity: 0; pointer-events: none; }
+.lp .cform__chips span { display: inline-block; font-size: 13px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); transition: all 0.2s var(--ease); }
+.lp .cform__chips label:hover span { color: var(--text); }
+.lp .cform__chips input:checked + span { background: var(--yellow); color: var(--navy); border-color: transparent; font-weight: 500; }
+.lp .cform__chips input:focus-visible + span { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.lp .cform__go { justify-content: space-between; margin-top: 4px; }
+.lp .cform__note { font-size: 12.5px; color: var(--dim); text-align: center; }
+.lp .cform__note.is-err { color: #ff8a8a; }
+@media (max-width: 960px) {
+  .lp .cta { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .lp .cta { padding: 24px 18px; border-radius: 22px; }
+  .lp .cform { padding: 18px; }
+}

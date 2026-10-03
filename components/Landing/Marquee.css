@@ -1,0 +1,20 @@
+/* Landing — seção Marquee. Escopado em `.lp` (ver base.css). */
+
+.lp .marqueesec { overflow: hidden; }
+.lp .marqueesec .eyebrow { margin-bottom: 34px; }
+.lp .marquee {
+  overflow: hidden; padding-block: 10px;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.lp .marquee__track { display: flex; align-items: center; gap: 34px; width: max-content; animation: marquee 42s linear infinite; }
+.lp .marquee--rev .marquee__track { animation-direction: reverse; animation-duration: 48s; }
+.lp .marquee:hover .marquee__track { animation-play-state: paused; }
+.lp .marquee__track span { font-size: clamp(22px, 2.6vw, 34px); letter-spacing: -0.03em; color: var(--muted); white-space: nowrap; transition: color 0.25s; }
+.lp .marquee__track span:hover { color: var(--text); }
+.lp .marquee__track b { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--yellow); opacity: 0.85; }
+.lp .marquee--rev .marquee__track span { font-family: var(--serif); font-style: italic; letter-spacing: -0.01em; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .lp .marquee__track { animation: none; }
+}

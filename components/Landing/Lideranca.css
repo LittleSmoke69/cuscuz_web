@@ -1,0 +1,70 @@
+/* Landing — seção Liderança (acordeão de fotos). Escopado em `.lp` (ver base.css). */
+
+.lp .lideres { display: flex; gap: 12px; height: clamp(440px, 42vw, 580px); }
+
+.lp .lider {
+  position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: pointer;
+  border-radius: var(--radius-lg); border: 1px solid var(--line);
+  background:
+    repeating-linear-gradient(135deg, rgba(var(--acc), 0.05) 0 2px, transparent 2px 14px),
+    radial-gradient(90% 90% at 70% 20%, #12285a, #030d24 75%);
+  transition: flex 0.75s var(--ease), border-color 0.3s;
+  outline: none;
+}
+.lp .lider.is-on { flex: 4; border-color: rgba(var(--acc), 0.45); cursor: default; }
+.lp .lider:focus-visible { box-shadow: 0 0 0 3px rgba(var(--acc), 0.6); }
+
+.lp .lider__media { position: absolute; inset: 0; display: grid; place-items: center; }
+.lp .lider__media img {
+  width: 100%; height: 100%; object-fit: cover; object-position: center 20%;
+  filter: grayscale(0.85) brightness(0.75); transform: scale(1.06);
+  transition: filter 0.7s var(--ease), transform 0.9s var(--ease);
+}
+.lp .lider.is-on .lider__media img { filter: none; transform: scale(1); }
+.lp .lider__mono {
+  font-family: var(--serif); font-style: italic; line-height: 1;
+  font-size: clamp(120px, 16vw, 240px); color: var(--yellow); opacity: 0.35;
+  transition: opacity 0.6s, transform 0.8s var(--ease);
+}
+.lp .lider.is-on .lider__mono { opacity: 0.9; transform: scale(1.05); }
+
+.lp .lider__shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(3, 13, 36, 0.92)); pointer-events: none; }
+
+/* nome na vertical, visível com o painel fechado */
+.lp .lider__vert {
+  position: absolute; left: 50%; bottom: 28px;
+  writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg);
+  display: flex; align-items: center; gap: 12px;
+  font-size: 20px; letter-spacing: -0.01em; color: #ffffff; white-space: nowrap;
+  transition: opacity 0.35s;
+}
+.lp .lider__vert b { font-size: 12px; font-weight: 500; color: var(--yellow); letter-spacing: 0.06em; }
+.lp .lider.is-on .lider__vert { opacity: 0; }
+
+/* informações, visíveis com o painel aberto */
+.lp .lider__info {
+  position: absolute; left: 28px; right: 28px; bottom: 26px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: #ffffff;
+  opacity: 0; transform: translateY(14px); pointer-events: none;
+  transition: opacity 0.3s, transform 0.5s var(--ease);
+}
+.lp .lider.is-on .lider__info { opacity: 1; transform: none; pointer-events: auto; transition-delay: 0.25s; }
+.lp .lider__num { font-size: 12px; letter-spacing: 0.08em; color: var(--yellow); }
+.lp .lider__nome { font-size: clamp(36px, 4.2vw, 56px); font-weight: 400; letter-spacing: -0.04em; line-height: 1; }
+.lp .lider__cargo { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); }
+.lp .lider__bio { max-width: 46ch; font-size: 15px; line-height: 1.6; color: rgba(255, 255, 255, 0.75); margin-top: 6px; }
+.lp .lider__link {
+  margin-top: 8px; font-size: 13px; font-weight: 500; padding: 7px 14px; border-radius: 999px;
+  border: 1px solid rgba(var(--acc), 0.5); color: var(--yellow); transition: background 0.2s, color 0.2s;
+}
+.lp .lider__link:hover { background: var(--yellow); color: var(--navy); }
+
+/* celular: acordeão vertical */
+@media (max-width: 720px) {
+  .lp .lideres { flex-direction: column; height: auto; }
+  .lp .lider { flex: none; height: 88px; transition: height 0.6s var(--ease), border-color 0.3s; }
+  .lp .lider.is-on { flex: none; height: 400px; }
+  .lp .lider__vert { writing-mode: horizontal-tb; transform: translateY(50%); left: 22px; bottom: 50%; }
+  .lp .lider__mono { font-size: 150px; }
+  .lp .lider__info { left: 20px; right: 20px; bottom: 20px; }
+}
