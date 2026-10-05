@@ -152,15 +152,15 @@ export async function criarAula(params: {
    * cara do operador. Nasce como texto e vira vídeo quando o upload termina.
    */
   const conteudo =
-    kind === 'video_upload'
-      ? { video_path: params.video_path ?? null }
-      : kind === 'video_url'
-        ? { video_url: params.video_url ?? null }
-        : { body_md: params.body_md ?? '' };
+    kind === 'video_upload' && params.video_path
+      ? { content_kind: kind, video_path: params.video_path }
+      : kind === 'video_url' && params.video_url
+        ? { content_kind: kind, video_url: params.video_url }
+        : { content_kind: 'text' as const, body_md: params.body_md ?? '' };
 
   const { data, error } = await supabaseService
     .from('academy_lessons')
-    .insert({ module_id: params.module_id, title: params.title.trim(), slug, content_kind: kind, ...conteudo })
+    .insert({ module_id: params.module_id, title: params.title.trim(), slug, ...conteudo })
     .select('id, slug')
     .single();
 

@@ -142,7 +142,13 @@ export default function AcademyView() {
    * então o caminho é gravado na aula. Gravar antes deixaria aula apontando
    * para arquivo que não chegou.
    */
-  async function subir(escopo: 'aulas' | 'modulos' | 'materiais', dono: string, arquivo: File): Promise<string> {
+  async function subir(
+    escopo: 'aulas' | 'modulos' | 'materiais',
+    dono: string,
+    arquivo: File,
+    /** Onde a barra de progresso aparece; a aula recém-criada ainda não tem linha na tela. */
+    chaveProgresso = dono,
+  ): Promise<string> {
     // Recusa local antes de qualquer ida ao servidor: descobrir que não cabia
     // depois de dez minutos de upload é o pior jeito de saber.
     if (arquivo.size > LIMITE_BYTES) {
@@ -161,7 +167,7 @@ export default function AcademyView() {
     await enviarArquivo({
       url,
       arquivo,
-      aoProgredir: (pct) => setProgresso({ id: dono, pct }),
+      aoProgredir: (pct) => setProgresso({ id: chaveProgresso, pct }),
     });
 
     return caminho;
@@ -192,6 +198,9 @@ export default function AcademyView() {
             id="novo-modulo"
             value={novoModulo}
             onChange={(e) => setNovoModulo(e.target.value)}
+            // Sem isto, Criar com o campo vazio não fazia nada e não dizia nada.
+            required
+            minLength={2}
             placeholder="Ex.: Primeiros passos"
             className={shellInput}
           />
@@ -350,15 +359,27 @@ export default function AcademyView() {
                   <NovaAula
                     moduloId={m.id}
                     ocupado={ocupado === `nova-${m.id}`}
-                    aoCriar={(titulo, kind) =>
-                      agir(`nova-${m.id}`, () =>
-                        chamar('/api/admin/academy/aulas', 'POST', {
+                    progresso={progresso?.id === `nova-${m.id}` ? progresso.pct : null}
+                    aoCriar={(titulo, kind, extra) =>
+                      agir(`nova-${m.id}`, async () => {
+                        // O vídeo hospedado precisa do id da aula para ter caminho no bucket:
+                        // a aula nasce como rascunho de texto e vira vídeo quando o envio termina.
+                        const { id } = (await chamar('/api/admin/academy/aulas', 'POST', {
                           module_id: m.id,
                           title: titulo,
                           content_kind: kind,
+                          ...(kind === 'video_url' ? { video_url: extra.link } : {}),
                           ...(kind === 'text' ? { body_md: '' } : {}),
-                        }).then(() => {}),
-                      )
+                        })) as { id: string };
+
+                        if (kind === 'video_upload' && extra.arquivo) {
+                          const caminho = await subir('aulas', id, extra.arquivo, `nova-${m.id}`);
+                          await chamar(`/api/admin/academy/aulas/${id}`, 'PUT', {
+                            content_kind: 'video_upload',
+                            video_path: caminho,
+                          });
+                        }
+                      })
                     }
                   />
                 </div>
@@ -417,47 +438,103 @@ function EditorModulo({
 function NovaAula({
   moduloId,
   ocupado,
+  progresso,
   aoCriar,
 }: {
   moduloId: string;
   ocupado: boolean;
-  aoCriar: (titulo: string, kind: Kind) => Promise<void>;
+  progresso: number | null;
+  aoCriar: (titulo: string, kind: Kind, extra: { arquivo: File | null; link: string }) => Promise<void>;
 }) {
   const [titulo, setTitulo] = useState('');
   const [kind, setKind] = useState<Kind>('video_upload');
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [link, setLink] = useState('');
+  // Trocar a key zera o <input type="file">, que não aceita value controlado.
+  const [versaoArquivo, setVersaoArquivo] = useState(0);
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-[var(--card-border)] p-3"
+      className="space-y-2 rounded-lg border border-dashed border-[var(--card-border)] p-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (!titulo.trim()) return;
-        void aoCriar(titulo.trim(), kind).then(() => setTitulo(''));
+        void aoCriar(titulo.trim(), kind, { arquivo, link: link.trim() }).then(() => {
+          setTitulo('');
+          setArquivo(null);
+          setLink('');
+          setVersaoArquivo((v) => v + 1);
+        });
       }}
     >
-      <div className="min-w-[200px] flex-1">
-        <label className={shellLabel} htmlFor={`na-${moduloId}`}>Nova aula</label>
-        <input
-          id={`na-${moduloId}`}
-          value={titulo}
-          onChange={(e) => setTitulo(e.target.value)}
-          placeholder="Título da aula"
-          className={shellInput}
-        />
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[200px] flex-1">
+          <label className={shellLabel} htmlFor={`na-${moduloId}`}>Nova aula</label>
+          <input
+            id={`na-${moduloId}`}
+            value={titulo}
+            onChange={(e) => setTitulo(e.target.value)}
+            required
+            minLength={2}
+            placeholder="Título da aula"
+            className={shellInput}
+          />
+        </div>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as Kind)}
+          aria-label="Tipo da aula"
+          className={`${shellInput} w-auto`}
+        >
+          <option value="video_upload">vídeo hospedado</option>
+          <option value="video_url">vídeo por link</option>
+          <option value="text">texto</option>
+        </select>
+        <button type="submit" disabled={ocupado} className={shellSecondaryButton}>
+          <Plus size={14} aria-hidden /> Adicionar
+        </button>
       </div>
-      <select
-        value={kind}
-        onChange={(e) => setKind(e.target.value as Kind)}
-        aria-label="Tipo da aula"
-        className={`${shellInput} w-auto`}
-      >
-        <option value="video_upload">vídeo hospedado</option>
-        <option value="video_url">vídeo por link</option>
-        <option value="text">texto</option>
-      </select>
-      <button type="submit" disabled={ocupado} className={shellSecondaryButton}>
-        <Plus size={14} aria-hidden /> Adicionar
-      </button>
+
+      {kind === 'video_upload' && (
+        <div>
+          <label className={shellLabel} htmlFor={`nv-${moduloId}`}>Vídeo (MP4, até 200 MB)</label>
+          <input
+            key={versaoArquivo}
+            id={`nv-${moduloId}`}
+            type="file"
+            accept="video/mp4,.mp4"
+            required
+            disabled={ocupado}
+            onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
+            className="text-xs"
+          />
+          {arquivo && <span className="ml-2 text-xs text-muted-foreground">{tamanho(arquivo.size)}</span>}
+        </div>
+      )}
+
+      {kind === 'video_url' && (
+        <div>
+          <label className={shellLabel} htmlFor={`nl-${moduloId}`}>Link do vídeo (embed)</label>
+          <input
+            id={`nl-${moduloId}`}
+            type="url"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            required
+            placeholder="https://…"
+            className={shellInput}
+          />
+        </div>
+      )}
+
+      {progresso != null && (
+        <div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
+            <div className="h-full bg-[image:var(--cz-gradient)] transition-all" style={{ width: `${progresso}%` }} />
+          </div>
+          <p className="mt-1 text-[10px] text-muted-foreground">enviando… {progresso}%</p>
+        </div>
+      )}
     </form>
   );
 }
@@ -565,34 +642,33 @@ function LinhaAula({
             </div>
           </div>
 
-          {aula.content_kind === 'video_upload' && (
-            <div>
-              <label className={shellLabel} htmlFor={`av-${aula.id}`}>
-                {aula.video_path ? 'Trocar o vídeo' : 'Enviar o vídeo'}
-              </label>
-              <input
-                id={`av-${aula.id}`}
-                type="file"
-                accept="video/*"
-                disabled={ocupado}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void aoSubirVideo(f);
-                  e.target.value = '';
-                }}
-                className="text-xs"
-              />
-              {aula.video_path && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  No bucket: <code>{aula.video_path}</code>
-                  {' · '}
-                  <a href={`/api/admin/academy/midia?path=${encodeURIComponent(aula.video_path)}`} target="_blank" rel="noopener noreferrer" className="underline">
-                    conferir
-                  </a>
-                </p>
-              )}
-            </div>
-          )}
+          {/* Em qualquer tipo: aula que nasceu rascunho (envio que falhou) ainda recebe o vídeo. */}
+          <div>
+            <label className={shellLabel} htmlFor={`av-${aula.id}`}>
+              {aula.video_path ? 'Trocar o vídeo (MP4)' : 'Enviar o vídeo (MP4)'}
+            </label>
+            <input
+              id={`av-${aula.id}`}
+              type="file"
+              accept="video/mp4,.mp4"
+              disabled={ocupado}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void aoSubirVideo(f);
+                e.target.value = '';
+              }}
+              className="text-xs"
+            />
+            {aula.video_path && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                No bucket: <code>{aula.video_path}</code>
+                {' · '}
+                <a href={`/api/admin/academy/midia?path=${encodeURIComponent(aula.video_path)}`} target="_blank" rel="noopener noreferrer" className="underline">
+                  conferir
+                </a>
+              </p>
+            )}
+          </div>
 
           {aula.content_kind === 'video_url' && (
             <div>
