@@ -32,6 +32,9 @@ export function enviarArquivo(params: {
   });
 }
 
+/** Mesmo teto do bucket e da rota de assinatura. */
+export const LIMITE_BYTES = 200 * 1024 * 1024;
+
 /**
  * 413 tem causa específica e conserto específico — vale dizer qual.
  *
@@ -41,7 +44,7 @@ export function enviarArquivo(params: {
  */
 function mensagemDoErro(status: number, corpo: string): string {
   if (status === 413) {
-    return 'O arquivo passou do limite do Storage. Aumente FILE_SIZE_LIMIT no .env do Supabase e reinicie o serviço.';
+    return 'O Storage recusou por tamanho. O bucket aceita 200 MB; se o arquivo é menor que isso, quem está cortando é o FILE_SIZE_LIMIT do Supabase (50 MB por padrão).';
   }
   if (status === 400 && /mime/i.test(corpo)) {
     return 'Tipo de arquivo não permitido no bucket academy.';

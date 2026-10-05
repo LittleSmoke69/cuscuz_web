@@ -20,7 +20,7 @@ import {
   shellPrimaryButton,
   shellSecondaryButton,
 } from '@/lib/shellStyles';
-import { enviarArquivo, tamanho } from '@/components/Academy/upload';
+import { enviarArquivo, LIMITE_BYTES, tamanho } from '@/components/Academy/upload';
 
 /**
  * Gestão do acervo — uma tela só.
@@ -143,10 +143,19 @@ export default function AcademyView() {
    * para arquivo que não chegou.
    */
   async function subir(escopo: 'aulas' | 'modulos' | 'materiais', dono: string, arquivo: File): Promise<string> {
+    // Recusa local antes de qualquer ida ao servidor: descobrir que não cabia
+    // depois de dez minutos de upload é o pior jeito de saber.
+    if (arquivo.size > LIMITE_BYTES) {
+      throw new Error(
+        `"${arquivo.name}" tem ${tamanho(arquivo.size)} e o limite é 200 MB. Comprima o vídeo antes de subir.`,
+      );
+    }
+
     const { url, caminho } = (await chamar('/api/admin/academy/upload', 'POST', {
       escopo,
       dono,
       nome: arquivo.name,
+      tamanho: arquivo.size,
     })) as { url: string; caminho: string };
 
     await enviarArquivo({

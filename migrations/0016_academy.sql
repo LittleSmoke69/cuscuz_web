@@ -188,17 +188,21 @@ END $$;
  * O acesso sai por URL assinada de vida curta, emitida pelo Cuscuz depois de
  * conferir que aquele produto pode ver aquela aula.
  *
- * 2 GB por arquivo cobre uma aula longa em 1080p. ATENÇÃO: o limite do bucket
- * não vence o limite global do storage-api (`FILE_SIZE_LIMIT` no .env do
- * Supabase self-hosted) — se o upload de um vídeo grande falhar com 413, é lá
- * que o teto precisa subir.
+ * 200 MB por arquivo. O teto é do NEGÓCIO, não do formato: uma aula de 15-20
+ * minutos em 1080p bem comprimida cabe folgado, e quem passa disso está
+ * subindo o master em vez do arquivo final — o que enche o disco da VPS e faz
+ * o aluno de 4G esperar o vídeo inteiro.
+ *
+ * ATENÇÃO: o limite do bucket não vence o limite global do storage-api
+ * (`FILE_SIZE_LIMIT` no .env do Supabase self-hosted, 50 MB por padrão). Se o
+ * upload falhar com 413 antes dos 200 MB, é lá que o teto precisa subir.
  */
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'academy',
   'academy',
   false,
-  2147483648,
+  209715200,
   ARRAY[
     'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-matroska',
     'image/png', 'image/jpeg', 'image/webp', 'image/gif',

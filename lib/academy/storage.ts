@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service';
+import { getOptionalSecret } from '@/lib/config/secrets';
 
 /**
  * Arquivos da Academy no Storage do Cuscuz.
@@ -18,9 +19,51 @@ import { supabaseService } from '@/lib/supabase/service';
 
 export const BUCKET = 'academy';
 
-/** Expiração das URLs de leitura. Longa o bastante para a aula, curta o
- *  bastante para o link copiado não virar distribuição. */
-export const SEGUNDOS_DE_LEITURA = 6 * 60 * 60;
+/**
+ * Teto por arquivo: 200 MB.
+ *
+ * O bucket já recusa acima disso, mas a recusa do Storage chega como 413
+ * DEPOIS de o navegador mandar o arquivo inteiro — dez minutos de upload para
+ * descobrir que não cabia. Conferir aqui, antes de assinar, é o que transforma
+ * isso numa mensagem imediata.
+ */
+export const LIMITE_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Troca a origem da URL assinada por um domínio da casa, quando houver.
+ *
+ * A URL assinada carrega o endereço do Supabase e aparece no devtools de quem
+ * assiste. Isso NÃO é vazamento de credencial — o token vale um arquivo só e
+ * expira —, mas é a infraestrutura à mostra. Com `ACADEMY_MEDIA_BASE`
+ * apontando para um vhost que faz proxy do storage, o aluno só vê o domínio da
+ * agência. Sem a chave, nada muda.
+ *
+ * O caminho e a querystring são preservados inteiros: o token viaja na query e
+ * reescrever o host não invalida a assinatura, que é do OBJETO, não da URL.
+ */
+function comDominioProprio(url: string): string {
+  const base = getOptionalSecret('ACADEMY_MEDIA_BASE')?.trim().replace(/\/+$/, '');
+  if (!base) return url;
+  try {
+    const original = new URL(url);
+    return `${base}${original.pathname}${original.search}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Expiração das URLs de leitura: 2 horas.
+ *
+ * A URL assinada é copiável do devtools — é assim que todo player funciona, e
+ * nenhum teto de tempo muda isso. O que o prazo decide é por quanto tempo o
+ * link copiado continua valendo em outra máquina. Duas horas cobrem qualquer
+ * aula com folga e deixam o link vazado morto no mesmo turno.
+ *
+ * O player repede a URL quando o vídeo falha, então uma pausa longa não
+ * quebra a sessão de quem está assistindo de verdade.
+ */
+export const SEGUNDOS_DE_LEITURA = 2 * 60 * 60;
 
 /**
  * Nome de arquivo seguro para compor o caminho.
@@ -46,7 +89,7 @@ export async function urlDeUpload(caminho: string): Promise<{ url: string; camin
     .createSignedUploadUrl(caminho, { upsert: true });
 
   if (error || !data) throw new Error(`Falha ao abrir o upload: ${error?.message ?? 'sem retorno'}`);
-  return { url: data.signedUrl, caminho: data.path };
+  return { url: comDominioProprio(data.signedUrl), caminho: data.path };
 }
 
 export async function urlDeLeitura(
@@ -58,7 +101,7 @@ export async function urlDeLeitura(
     .createSignedUrl(caminho, segundos);
 
   if (error || !data) throw new Error(`Falha ao assinar o arquivo: ${error?.message ?? 'sem retorno'}`);
-  return data.signedUrl;
+  return comDominioProprio(data.signedUrl);
 }
 
 /**

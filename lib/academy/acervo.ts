@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service';
+import { comCache, invalidar } from '@/lib/cache/memoria';
 
 /**
  * Leitura do acervo — a mesma fonte para o painel e para os produtos.
@@ -130,6 +131,24 @@ export async function acervoCompleto() {
  * um NOT EXISTS que o PostgREST não expressa bem.
  */
 export async function catalogoDoProduto(productId: string) {
+  /*
+   * Cache curto, e ele existe por causa da rota de mídia.
+   *
+   * Cada clique em "assistir" chama `/midia`, que confere a visibilidade
+   * remontando o catálogo inteiro — cinco consultas por vídeo aberto, por
+   * aluno. Trinta segundos tiram isso do caminho sem que despublicar uma aula
+   * demore a valer: o aluno que já estava com a página aberta perde o acesso
+   * na próxima assinatura, não daqui a horas.
+   */
+  return comCache(`academy:catalogo:${productId}`, 30, () => montarCatalogo(productId));
+}
+
+/** Invalida o catálogo de todos os produtos. Chamado pela edição no painel. */
+export function esquecerCatalogos(): void {
+  invalidar('academy:catalogo:');
+}
+
+async function montarCatalogo(productId: string) {
   const [modulos, aulas, materiais, porModulo, porAula] = await Promise.all([
     ler<ModuloRow>('academy_modules', COLUNAS_MODULO, ['order_index', 'created_at']),
     ler<AulaRow>('academy_lessons', COLUNAS_AULA, ['module_id', 'order_index']),

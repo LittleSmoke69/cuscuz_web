@@ -62,6 +62,15 @@ const OPTIONAL = [
   'ALERT_EVOLUTION_KEY',
   'ALERT_EVOLUTION_INSTANCE',
   'ALERT_WHATSAPP_TO',
+  /*
+   * Domínio próprio na frente do Storage, se houver.
+   *
+   * A URL assinada sai com o endereço do Supabase, e ela aparece no devtools de
+   * quem assiste — não é credencial (o token vale um arquivo e expira), mas
+   * expõe a infraestrutura. Com um vhost apontando para o storage, esta chave
+   * troca a origem da URL assinada e o aluno só vê o domínio da casa.
+   */
+  'ACADEMY_MEDIA_BASE',
 ] as const;
 
 export type SecretName = (typeof REQUIRED)[number] | (typeof OPTIONAL)[number];

@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { apagarArquivo } from '@/lib/academy/storage';
+import { esquecerCatalogos } from '@/lib/academy/acervo';
 
 /**
  * Escrita do acervo.
@@ -77,6 +78,7 @@ export async function criarModulo(params: { title: string; description?: string 
     .single();
 
   if (error || !data) throw new Error(`Falha ao criar o módulo: ${error?.message ?? 'sem retorno'}`);
+  esquecerCatalogos();
   return data as { id: string; slug: string };
 }
 
@@ -100,6 +102,7 @@ export async function atualizarModulo(id: string, campos: CamposModulo) {
   }
 
   if (produtos) await trocarVisibilidade('academy_module_products', 'module_id', id, produtos);
+  esquecerCatalogos();
   return { id };
 }
 
@@ -125,6 +128,7 @@ export async function apagarModulo(id: string) {
 
   const { error } = await supabaseService.from('academy_modules').delete().eq('id', id);
   if (error) throw new Error(`Falha ao apagar o módulo: ${error.message}`);
+  esquecerCatalogos();
 }
 
 // ─── Aulas ──────────────────────────────────────────────────────────────────
@@ -161,6 +165,7 @@ export async function criarAula(params: {
     .single();
 
   if (error || !data) throw new Error(`Falha ao criar a aula: ${error?.message ?? 'sem retorno'}`);
+  esquecerCatalogos();
   return data as { id: string; slug: string };
 }
 
@@ -204,6 +209,7 @@ export async function atualizarAula(id: string, campos: CamposAula) {
     await trocarVisibilidade('academy_lesson_products', 'lesson_id', id, produtos);
   }
 
+  esquecerCatalogos();
   return { id };
 }
 
@@ -220,6 +226,7 @@ export async function apagarAula(id: string) {
 
   const { error } = await supabaseService.from('academy_lessons').delete().eq('id', id);
   if (error) throw new Error(`Falha ao apagar a aula: ${error.message}`);
+  esquecerCatalogos();
 }
 
 // ─── Ordem ──────────────────────────────────────────────────────────────────
@@ -229,6 +236,7 @@ export async function reordenar(tabela: 'academy_modules' | 'academy_lessons', i
     const { error } = await supabaseService.from(tabela).update({ order_index: i }).eq('id', ids[i]!);
     if (error) throw new Error(`Falha ao reordenar: ${error.message}`);
   }
+  esquecerCatalogos();
 }
 
 // ─── Material de apoio ──────────────────────────────────────────────────────
@@ -255,6 +263,7 @@ export async function adicionarMaterial(params: {
     .single();
 
   if (error || !data) throw new Error(`Falha ao anexar: ${error?.message ?? 'sem retorno'}`);
+  esquecerCatalogos();
   return data as { id: string };
 }
 
@@ -264,4 +273,5 @@ export async function apagarMaterial(id: string) {
 
   const { error } = await supabaseService.from('academy_materials').delete().eq('id', id);
   if (error) throw new Error(`Falha ao apagar o material: ${error.message}`);
+  esquecerCatalogos();
 }

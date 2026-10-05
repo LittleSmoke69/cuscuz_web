@@ -3,6 +3,7 @@ import { supabaseService } from '@/lib/supabase/service';
 import { getCredential, getRetiredCredentialInGrace } from '@/lib/vault/credentials';
 import { constantTimeEqual } from '@/lib/webhooks/verify';
 import { comCache, TTL } from '@/lib/cache/memoria';
+import { checkRateLimit } from '@/lib/middleware/rate-limit';
 
 /**
  * Autenticação do PRODUTO chamando o Cuscuz.
@@ -65,12 +66,35 @@ export async function produtoChamando(req: NextRequest): Promise<ProdutoChamador
     throw new AcademyAuthError('Produto sem chave no cofre', 503);
   }
 
-  if (constantTimeEqual(fornecida, atual.reveal())) return produto;
+  if (constantTimeEqual(fornecida, atual.reveal())) return comTeto(produto);
 
   const emGraca = await getRetiredCredentialInGrace(produto.id, 'internal_api_key');
-  if (emGraca && constantTimeEqual(fornecida, emGraca.reveal())) return produto;
+  if (emGraca && constantTimeEqual(fornecida, emGraca.reveal())) return comTeto(produto);
 
   throw new AcademyAuthError('Unauthorized');
+}
+
+/**
+ * Teto por produto, aplicado na AUTENTICAÇÃO e não em cada rota.
+ *
+ * Amarrado aqui, rota nova da Academy já nasce com limite — é a mesma escolha
+ * que `requireCapability` faz com a allowlist de IP. Sem ele, uma chave vazada
+ * (ou um laço de retry mal escrito no produto) varre o acervo inteiro e carrega
+ * o banco sem nada acusar.
+ *
+ * 600 por minuto é folgado para o uso real — uma turma inteira abrindo aula ao
+ * mesmo tempo fica longe disso — e corta um script em segundos. Falha ABERTO:
+ * banco oscilando não pode tirar a Academy do ar, que é conteúdo e não dinheiro.
+ */
+async function comTeto(produto: ProdutoChamador): Promise<ProdutoChamador> {
+  const limite = await checkRateLimit({
+    key: `academy:produto:${produto.slug}`,
+    limit: 600,
+    windowSeconds: 60,
+  });
+
+  if (!limite.allowed) throw new AcademyAuthError('Muitas chamadas seguidas', 429);
+  return produto;
 }
 
 export function academyAuthResposta(e: unknown): Response {
