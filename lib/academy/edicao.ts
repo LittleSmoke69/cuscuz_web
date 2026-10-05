@@ -118,6 +118,13 @@ export interface CamposModulo {
 export async function atualizarModulo(id: string, campos: CamposModulo) {
   const { produtos, ...colunas } = campos;
 
+  if (colunas.thumbnail_path !== undefined) {
+    // Capa trocada ou removida: a antiga sai do disco, como o vídeo da aula.
+    const { data } = await supabaseService.from('academy_modules').select('thumbnail_path').eq('id', id).maybeSingle();
+    const anterior = (data as { thumbnail_path: string | null } | null)?.thumbnail_path;
+    if (anterior && anterior !== colunas.thumbnail_path) await apagarArquivo(anterior);
+  }
+
   if (Object.keys(colunas).length > 0) {
     const { error } = await supabaseService
       .from('academy_modules')
@@ -217,6 +224,12 @@ export async function atualizarAula(id: string, campos: CamposAula) {
     const { data } = await supabaseService.from('academy_lessons').select('video_path').eq('id', id).maybeSingle();
     const anterior = (data as { video_path: string | null } | null)?.video_path;
     if (anterior && anterior !== colunas.video_path) await apagarArquivo(anterior);
+  }
+
+  if (colunas.thumbnail_path !== undefined) {
+    const { data } = await supabaseService.from('academy_lessons').select('thumbnail_path').eq('id', id).maybeSingle();
+    const anterior = (data as { thumbnail_path: string | null } | null)?.thumbnail_path;
+    if (anterior && anterior !== colunas.thumbnail_path) await apagarArquivo(anterior);
   }
 
   if (Object.keys(colunas).length > 0) {

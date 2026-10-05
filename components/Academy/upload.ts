@@ -49,7 +49,15 @@ function mensagemDoErro(status: number, corpo: string): string {
   if (status === 400 && /mime/i.test(corpo)) {
     return 'Tipo de arquivo não permitido no bucket academy.';
   }
-  return `O Storage respondeu ${status}.`;
+  /*
+   * O Storage confere o prazo da URL assinada quando o arquivo TERMINA de
+   * chegar. Com o padrão do self-hosted (60 s), vídeo de 18 MB em conexão
+   * comum já vencia — e a tela dizia só "respondeu 400".
+   */
+  if (/exp/i.test(corpo) && /claim|expired/i.test(corpo)) {
+    return 'O link de envio venceu antes de o vídeo terminar de subir. Tente de novo; se persistir, confira UPLOAD_SIGNED_URL_EXPIRATION_TIME no Storage do Supabase.';
+  }
+  return `O Storage respondeu ${status}${corpo ? `: ${corpo.slice(0, 160)}` : ''}.`;
 }
 
 /** Tamanho legível — o operador precisa saber se são 8 MB ou 800. */

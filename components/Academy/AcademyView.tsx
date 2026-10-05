@@ -52,6 +52,7 @@ interface Aula {
   video_path: string | null;
   video_url: string | null;
   body_md: string | null;
+  thumbnail_path: string | null;
   duration_seconds: number | null;
   is_published: boolean;
   /** `null` = herda o módulo. */
@@ -483,6 +484,12 @@ export default function AcademyView() {
                   focar={focarTitulo === m.id}
                   aoFocar={() => setFocarTitulo(null)}
                   aoSalvar={(campos) => agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', campos).then(() => {}))}
+                  aoSubirCapa={(arquivo) =>
+                    agir(m.id, async () => {
+                      const caminho = await subir('modulos', m.id, arquivo);
+                      await chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { thumbnail_path: caminho });
+                    })
+                  }
                 />
 
                 <div className="space-y-2">
@@ -510,6 +517,12 @@ export default function AcademyView() {
                             content_kind: 'video_upload',
                             video_path: caminho,
                           });
+                        })
+                      }
+                      aoSubirCapa={(arquivo) =>
+                        agir(a.id, async () => {
+                          const caminho = await subir('aulas', a.id, arquivo);
+                          await chamar(`/api/admin/academy/aulas/${a.id}`, 'PUT', { thumbnail_path: caminho });
                         })
                       }
                       aoAnexar={(arquivo) =>
@@ -547,11 +560,18 @@ export default function AcademyView() {
                         })) as { id: string };
 
                         if (kind === 'video_upload' && extra.arquivo) {
-                          const caminho = await subir('aulas', id, extra.arquivo, `nova-${m.id}`);
-                          await chamar(`/api/admin/academy/aulas/${id}`, 'PUT', {
-                            content_kind: 'video_upload',
-                            video_path: caminho,
-                          });
+                          try {
+                            const caminho = await subir('aulas', id, extra.arquivo, `nova-${m.id}`);
+                            await chamar(`/api/admin/academy/aulas/${id}`, 'PUT', {
+                              content_kind: 'video_upload',
+                              video_path: caminho,
+                            });
+                          } catch (e) {
+                            // Envio falhou: a aula não fica como rascunho de texto vazio, que
+                            // publicado aparecia na vitrine sem conteúdo nenhum.
+                            await chamar(`/api/admin/academy/aulas/${id}`, 'DELETE').catch(() => {});
+                            throw e;
+                          }
                         }
                       })
                     }
@@ -574,12 +594,14 @@ function EditorModulo({
   focar,
   aoFocar,
   aoSalvar,
+  aoSubirCapa,
 }: {
   modulo: Modulo;
   ocupado: boolean;
   focar: boolean;
   aoFocar: () => void;
   aoSalvar: (campos: Record<string, unknown>) => Promise<void>;
+  aoSubirCapa: (arquivo: File) => Promise<void>;
 }) {
   const [title, setTitle] = useState(modulo.title);
   const [description, setDescription] = useState(modulo.description ?? '');
@@ -608,6 +630,16 @@ function EditorModulo({
       <div>
         <label className={shellLabel} htmlFor={`d-${modulo.id}`}>Descrição</label>
         <input id={`d-${modulo.id}`} value={description} onChange={(e) => setDescription(e.target.value)} className={shellInput} />
+      </div>
+      <div className="sm:col-span-2">
+        <CampoCapa
+          id={`c-${modulo.id}`}
+          rotulo="Capa do módulo"
+          caminho={modulo.thumbnail_path}
+          ocupado={ocupado}
+          aoEnviar={aoSubirCapa}
+          aoRemover={() => void aoSalvar({ thumbnail_path: null })}
+        />
       </div>
       <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
         <button
@@ -761,6 +793,80 @@ function NovaAula({
   );
 }
 
+// ─── Capa ───────────────────────────────────────────────────────────────────
+
+/** Capa é imagem de vitrine: acima disso é foto da câmera, não capa, e pesa na landing. */
+const LIMITE_CAPA = 5 * 1024 * 1024;
+
+function CampoCapa({
+  id,
+  rotulo,
+  caminho,
+  ocupado,
+  aoEnviar,
+  aoRemover,
+}: {
+  id: string;
+  rotulo: string;
+  caminho: string | null;
+  ocupado: boolean;
+  aoEnviar: (arquivo: File) => Promise<void>;
+  aoRemover: () => void;
+}) {
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  return (
+    <div>
+      <label className={shellLabel} htmlFor={id}>{rotulo} (16:9, JPG/PNG/WebP, até 5 MB)</label>
+      <div className="flex flex-wrap items-center gap-3">
+        {caminho ? (
+          // A rota de mídia redireciona para a URL assinada; a capa nunca é pública no bucket.
+          <img
+            src={`/api/admin/academy/midia?path=${encodeURIComponent(caminho)}`}
+            alt=""
+            className="aspect-video w-40 rounded-lg border border-[var(--card-border)] object-cover"
+          />
+        ) : (
+          <div className="flex aspect-video w-40 items-center justify-center rounded-lg border border-dashed border-[var(--card-border)] text-[10px] uppercase tracking-wider text-muted-foreground">
+            sem capa
+          </div>
+        )}
+        <div className="flex flex-col items-start gap-2">
+          <input
+            id={id}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={ocupado}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              if (f.size > LIMITE_CAPA) {
+                setAviso('A capa passa de 5 MB. Exporte em 1280×720 e tente de novo.');
+                return;
+              }
+              setAviso(null);
+              void aoEnviar(f);
+            }}
+            className="text-xs"
+          />
+          {caminho && (
+            <button
+              type="button"
+              disabled={ocupado}
+              onClick={aoRemover}
+              className="text-xs text-muted-foreground underline transition hover:text-cz-danger"
+            >
+              Remover capa
+            </button>
+          )}
+          {aviso && <p className="text-xs text-cz-danger">{aviso}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Linha da aula ──────────────────────────────────────────────────────────
 
 function LinhaAula({
@@ -774,6 +880,7 @@ function LinhaAula({
   aoSalvar,
   aoApagar,
   aoSubirVideo,
+  aoSubirCapa,
   aoAnexar,
   aoApagarMaterial,
 }: {
@@ -787,6 +894,7 @@ function LinhaAula({
   aoSalvar: (campos: Record<string, unknown>) => Promise<void>;
   aoApagar: () => void;
   aoSubirVideo: (arquivo: File) => Promise<void>;
+  aoSubirCapa: (arquivo: File) => Promise<void>;
   aoAnexar: (arquivo: File) => Promise<void>;
   aoApagarMaterial: (id: string) => Promise<void>;
 }) {
@@ -899,6 +1007,15 @@ function LinhaAula({
               </p>
             )}
           </div>
+
+          <CampoCapa
+            id={`ac-${aula.id}`}
+            rotulo="Capa da aula"
+            caminho={aula.thumbnail_path}
+            ocupado={ocupado}
+            aoEnviar={aoSubirCapa}
+            aoRemover={() => void aoSalvar({ thumbnail_path: null })}
+          />
 
           {aula.content_kind === 'video_url' && (
             <div>
