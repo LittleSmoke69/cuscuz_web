@@ -1,0 +1,691 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  FileText,
+  Film,
+  Link2,
+  Paperclip,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  shellInput,
+  shellLabel,
+  shellPanel,
+  shellPrimaryButton,
+  shellSecondaryButton,
+} from '@/lib/shellStyles';
+import { enviarArquivo, tamanho } from '@/components/Academy/upload';
+
+/**
+ * Gestão do acervo — uma tela só.
+ *
+ * A Academy do ZapTurboMax tem nove rotas de admin (lista de módulos, novo
+ * módulo, editar módulo, lista de aulas, nova aula, editar aula, assets,
+ * analytics…). Para quem publica aula, isso é navegar seis vezes para trocar
+ * um título. Aqui módulo e aula editam no lugar, e a única pergunta que não
+ * existia lá — "em quais SaaS isto aparece" — fica visível em cada linha.
+ */
+
+type Kind = 'video_upload' | 'video_url' | 'text';
+
+interface Material {
+  id: string;
+  title: string;
+  file_path: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+}
+
+interface Aula {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  content_kind: Kind;
+  video_path: string | null;
+  video_url: string | null;
+  body_md: string | null;
+  duration_seconds: number | null;
+  is_published: boolean;
+  /** `null` = herda o módulo. */
+  produtos: string[] | null;
+  materiais: Material[];
+}
+
+interface Modulo {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  thumbnail_path: string | null;
+  is_published: boolean;
+  produtos: string[];
+  aulas: Aula[];
+  materiais: Material[];
+}
+
+interface Produto {
+  slug: string;
+  name: string;
+}
+
+const ROTULO_KIND: Record<Kind, string> = {
+  video_upload: 'vídeo hospedado',
+  video_url: 'vídeo por link',
+  text: 'texto',
+};
+
+export default function AcademyView() {
+  const [modulos, setModulos] = useState<Modulo[] | null>(null);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [editando, setEditando] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [progresso, setProgresso] = useState<{ id: string; pct: number } | null>(null);
+  const [novoModulo, setNovoModulo] = useState('');
+
+  const carregar = useCallback(async () => {
+    const res = await fetch('/api/admin/academy');
+    const json = (await res.json()) as {
+      ok: boolean;
+      data?: { modulos: Modulo[]; produtos: Produto[] };
+      error?: string;
+    };
+    if (!json.ok || !json.data) {
+      setErro(json.error || 'Não foi possível carregar o acervo');
+      return;
+    }
+    setModulos(json.data.modulos);
+    setProdutos(json.data.produtos);
+    setErro(null);
+  }, []);
+
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  async function chamar(url: string, metodo: string, corpo?: unknown): Promise<unknown> {
+    const res = await fetch(url, {
+      method: metodo,
+      ...(corpo ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {}),
+    });
+    const json = (await res.json()) as { ok: boolean; data?: unknown; error?: string };
+    if (!json.ok) throw new Error(json.error || 'Falha na operação');
+    return json.data;
+  }
+
+  async function agir(id: string, fn: () => Promise<void>) {
+    setOcupado(id);
+    setErro(null);
+    try {
+      await fn();
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha na operação');
+    } finally {
+      setOcupado(null);
+      setProgresso(null);
+    }
+  }
+
+  /**
+   * Sobe um arquivo e devolve o caminho no bucket.
+   *
+   * Três passos: o servidor assina, o navegador envia direto ao Storage, e só
+   * então o caminho é gravado na aula. Gravar antes deixaria aula apontando
+   * para arquivo que não chegou.
+   */
+  async function subir(escopo: 'aulas' | 'modulos' | 'materiais', dono: string, arquivo: File): Promise<string> {
+    const { url, caminho } = (await chamar('/api/admin/academy/upload', 'POST', {
+      escopo,
+      dono,
+      nome: arquivo.name,
+    })) as { url: string; caminho: string };
+
+    await enviarArquivo({
+      url,
+      arquivo,
+      aoProgredir: (pct) => setProgresso({ id: dono, pct }),
+    });
+
+    return caminho;
+  }
+
+  if (erro && !modulos) return <p className="text-sm text-cz-danger">{erro}</p>;
+  if (!modulos) return <p className="text-sm text-muted-foreground">Carregando…</p>;
+
+  return (
+    <div className="space-y-5">
+      {erro && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-cz-danger dark:border-red-900/50 dark:bg-red-950/30">{erro}</p>}
+
+      {/* ─── Novo módulo ─── */}
+      <form
+        className={`${shellPanel} flex flex-wrap items-end gap-3`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!novoModulo.trim()) return;
+          void agir('novo', async () => {
+            await chamar('/api/admin/academy/modulos', 'POST', { title: novoModulo.trim() });
+            setNovoModulo('');
+          });
+        }}
+      >
+        <div className="min-w-[240px] flex-1">
+          <label htmlFor="novo-modulo" className={shellLabel}>Novo módulo</label>
+          <input
+            id="novo-modulo"
+            value={novoModulo}
+            onChange={(e) => setNovoModulo(e.target.value)}
+            placeholder="Ex.: Primeiros passos"
+            className={shellInput}
+          />
+        </div>
+        <button type="submit" disabled={ocupado === 'novo'} className={shellPrimaryButton}>
+          <Plus size={14} aria-hidden /> Criar
+        </button>
+      </form>
+
+      {modulos.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nenhum módulo ainda. O primeiro módulo é o que dá onde pendurar as aulas.
+        </p>
+      )}
+
+      {/* ─── Módulos ─── */}
+      {modulos.map((m) => {
+        const expandido = aberto === m.id;
+        return (
+          <section key={m.id} className={shellPanel}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setAberto(expandido ? null : m.id)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                {expandido ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+                <span className="truncate text-base font-semibold">{m.title}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {m.aulas.length} aula{m.aulas.length === 1 ? '' : 's'}
+                </span>
+                {!m.is_published && (
+                  <span className="shrink-0 rounded-full bg-surface-hover px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    rascunho
+                  </span>
+                )}
+              </button>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {/* Em quais SaaS o módulo aparece — a pergunta central desta tela. */}
+                {produtos.map((p) => {
+                  const marcado = m.produtos.includes(p.slug);
+                  return (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      disabled={ocupado === m.id}
+                      onClick={() =>
+                        void agir(m.id, async () => {
+                          const proximos = marcado
+                            ? m.produtos.filter((s) => s !== p.slug)
+                            : [...m.produtos, p.slug];
+                          await chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { produtos: proximos });
+                        })
+                      }
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+                        marcado
+                          ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
+                          : 'bg-surface-hover text-muted-foreground hover:text-foreground'
+                      }`}
+                      title={marcado ? `Aparece no ${p.name}` : `Não aparece no ${p.name}`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  disabled={ocupado === m.id}
+                  onClick={() =>
+                    void agir(m.id, () =>
+                      chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_published: !m.is_published }).then(() => {}),
+                    )
+                  }
+                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:text-foreground"
+                  title={m.is_published ? 'Publicado — clique para despublicar' : 'Rascunho — clique para publicar'}
+                >
+                  {m.is_published ? <Eye size={14} className="text-cz-ok" aria-hidden /> : <EyeOff size={14} aria-hidden />}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={ocupado === m.id}
+                  onClick={() => {
+                    if (!window.confirm(`Apagar "${m.title}" com ${m.aulas.length} aula(s) e os arquivos? Não tem volta.`)) return;
+                    void agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'DELETE').then(() => {}));
+                  }}
+                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:border-red-500/50 hover:text-red-500"
+                  title="Apagar módulo"
+                >
+                  <Trash2 size={14} aria-hidden />
+                </button>
+              </div>
+            </div>
+
+            {m.produtos.length === 0 && (
+              <p className="mt-2 text-xs text-cz-warn">
+                Sem sistema marcado: este módulo não aparece para nenhum aluno.
+              </p>
+            )}
+
+            {expandido && (
+              <div className="mt-4 space-y-4 border-t border-[var(--card-border)] pt-4">
+                <EditorModulo
+                  modulo={m}
+                  ocupado={ocupado === m.id}
+                  aoSalvar={(campos) => agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', campos).then(() => {}))}
+                />
+
+                <div className="space-y-2">
+                  {m.aulas.map((a) => (
+                    <LinhaAula
+                      key={a.id}
+                      aula={a}
+                      modulo={m}
+                      produtos={produtos}
+                      editando={editando === a.id}
+                      ocupado={ocupado === a.id}
+                      progresso={progresso?.id === a.id ? progresso.pct : null}
+                      aoAlternarEdicao={() => setEditando(editando === a.id ? null : a.id)}
+                      aoSalvar={(campos) =>
+                        agir(a.id, () => chamar(`/api/admin/academy/aulas/${a.id}`, 'PUT', campos).then(() => {}))
+                      }
+                      aoApagar={() => {
+                        if (!window.confirm(`Apagar a aula "${a.title}" e o vídeo dela?`)) return;
+                        void agir(a.id, () => chamar(`/api/admin/academy/aulas/${a.id}`, 'DELETE').then(() => {}));
+                      }}
+                      aoSubirVideo={(arquivo) =>
+                        agir(a.id, async () => {
+                          const caminho = await subir('aulas', a.id, arquivo);
+                          await chamar(`/api/admin/academy/aulas/${a.id}`, 'PUT', {
+                            content_kind: 'video_upload',
+                            video_path: caminho,
+                          });
+                        })
+                      }
+                      aoAnexar={(arquivo) =>
+                        agir(a.id, async () => {
+                          const caminho = await subir('materiais', a.id, arquivo);
+                          await chamar('/api/admin/academy/materiais', 'POST', {
+                            lesson_id: a.id,
+                            title: arquivo.name,
+                            file_path: caminho,
+                            mime_type: arquivo.type || null,
+                            size_bytes: arquivo.size,
+                          });
+                        })
+                      }
+                      aoApagarMaterial={(id) =>
+                        agir(a.id, () => chamar(`/api/admin/academy/materiais?id=${id}`, 'DELETE').then(() => {}))
+                      }
+                    />
+                  ))}
+
+                  <NovaAula
+                    moduloId={m.id}
+                    ocupado={ocupado === `nova-${m.id}`}
+                    aoCriar={(titulo, kind) =>
+                      agir(`nova-${m.id}`, () =>
+                        chamar('/api/admin/academy/aulas', 'POST', {
+                          module_id: m.id,
+                          title: titulo,
+                          content_kind: kind,
+                          ...(kind === 'text' ? { body_md: '' } : {}),
+                        }).then(() => {}),
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Edição do módulo ───────────────────────────────────────────────────────
+
+function EditorModulo({
+  modulo,
+  ocupado,
+  aoSalvar,
+}: {
+  modulo: Modulo;
+  ocupado: boolean;
+  aoSalvar: (campos: Record<string, unknown>) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(modulo.title);
+  const [description, setDescription] = useState(modulo.description ?? '');
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label className={shellLabel} htmlFor={`t-${modulo.id}`}>Título</label>
+        <input id={`t-${modulo.id}`} value={title} onChange={(e) => setTitle(e.target.value)} className={shellInput} />
+      </div>
+      <div>
+        <label className={shellLabel} htmlFor={`d-${modulo.id}`}>Descrição</label>
+        <input id={`d-${modulo.id}`} value={description} onChange={(e) => setDescription(e.target.value)} className={shellInput} />
+      </div>
+      <div className="sm:col-span-2 flex items-center gap-3">
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={() => void aoSalvar({ title, description: description || null })}
+          className={shellSecondaryButton}
+        >
+          Salvar módulo
+        </button>
+        <span className="text-xs text-muted-foreground">
+          /{modulo.slug} — o endereço da aula dentro de cada SaaS
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ─── Nova aula ──────────────────────────────────────────────────────────────
+
+function NovaAula({
+  moduloId,
+  ocupado,
+  aoCriar,
+}: {
+  moduloId: string;
+  ocupado: boolean;
+  aoCriar: (titulo: string, kind: Kind) => Promise<void>;
+}) {
+  const [titulo, setTitulo] = useState('');
+  const [kind, setKind] = useState<Kind>('video_upload');
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-[var(--card-border)] p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!titulo.trim()) return;
+        void aoCriar(titulo.trim(), kind).then(() => setTitulo(''));
+      }}
+    >
+      <div className="min-w-[200px] flex-1">
+        <label className={shellLabel} htmlFor={`na-${moduloId}`}>Nova aula</label>
+        <input
+          id={`na-${moduloId}`}
+          value={titulo}
+          onChange={(e) => setTitulo(e.target.value)}
+          placeholder="Título da aula"
+          className={shellInput}
+        />
+      </div>
+      <select
+        value={kind}
+        onChange={(e) => setKind(e.target.value as Kind)}
+        aria-label="Tipo da aula"
+        className={`${shellInput} w-auto`}
+      >
+        <option value="video_upload">vídeo hospedado</option>
+        <option value="video_url">vídeo por link</option>
+        <option value="text">texto</option>
+      </select>
+      <button type="submit" disabled={ocupado} className={shellSecondaryButton}>
+        <Plus size={14} aria-hidden /> Adicionar
+      </button>
+    </form>
+  );
+}
+
+// ─── Linha da aula ──────────────────────────────────────────────────────────
+
+function LinhaAula({
+  aula,
+  modulo,
+  produtos,
+  editando,
+  ocupado,
+  progresso,
+  aoAlternarEdicao,
+  aoSalvar,
+  aoApagar,
+  aoSubirVideo,
+  aoAnexar,
+  aoApagarMaterial,
+}: {
+  aula: Aula;
+  modulo: Modulo;
+  produtos: Produto[];
+  editando: boolean;
+  ocupado: boolean;
+  progresso: number | null;
+  aoAlternarEdicao: () => void;
+  aoSalvar: (campos: Record<string, unknown>) => Promise<void>;
+  aoApagar: () => void;
+  aoSubirVideo: (arquivo: File) => Promise<void>;
+  aoAnexar: (arquivo: File) => Promise<void>;
+  aoApagarMaterial: (id: string) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(aula.title);
+  const [description, setDescription] = useState(aula.description ?? '');
+  const [videoUrl, setVideoUrl] = useState(aula.video_url ?? '');
+  const [bodyMd, setBodyMd] = useState(aula.body_md ?? '');
+
+  const Icone = aula.content_kind === 'text' ? FileText : aula.content_kind === 'video_url' ? Link2 : Film;
+  const herda = aula.produtos === null;
+  const visiveis = herda ? modulo.produtos : aula.produtos ?? [];
+
+  return (
+    <div className="rounded-lg border border-[var(--card-border)]">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+        <Icone size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+        <button type="button" onClick={aoAlternarEdicao} className="min-w-0 flex-1 truncate text-left text-sm">
+          {aula.title}
+        </button>
+
+        <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
+          {ROTULO_KIND[aula.content_kind]}
+        </span>
+
+        {aula.content_kind === 'video_upload' && !aula.video_path && (
+          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-cz-warn">
+            sem vídeo
+          </span>
+        )}
+
+        <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
+          {visiveis.length === 0 ? 'nenhum SaaS' : visiveis.join(' · ')}
+          {herda && <span className="ml-1 opacity-60">(herda)</span>}
+        </span>
+
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={() => void aoSalvar({ is_published: !aula.is_published })}
+          className="rounded-lg border border-[var(--card-border)] p-1.5 text-muted-foreground transition hover:text-foreground"
+          title={aula.is_published ? 'Publicada' : 'Rascunho'}
+        >
+          {aula.is_published ? <Eye size={13} className="text-cz-ok" aria-hidden /> : <EyeOff size={13} aria-hidden />}
+        </button>
+        <button
+          type="button"
+          disabled={ocupado}
+          onClick={aoApagar}
+          className="rounded-lg border border-[var(--card-border)] p-1.5 text-muted-foreground transition hover:border-red-500/50 hover:text-red-500"
+          title="Apagar aula"
+        >
+          <Trash2 size={13} aria-hidden />
+        </button>
+      </div>
+
+      {progresso != null && (
+        <div className="px-3 pb-2">
+          <div className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
+            <div className="h-full bg-[image:var(--cz-gradient)] transition-all" style={{ width: `${progresso}%` }} />
+          </div>
+          <p className="mt-1 text-[10px] text-muted-foreground">enviando… {progresso}%</p>
+        </div>
+      )}
+
+      {editando && (
+        <div className="space-y-3 border-t border-[var(--card-border)] p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={shellLabel} htmlFor={`at-${aula.id}`}>Título</label>
+              <input id={`at-${aula.id}`} value={title} onChange={(e) => setTitle(e.target.value)} className={shellInput} />
+            </div>
+            <div>
+              <label className={shellLabel} htmlFor={`ad-${aula.id}`}>Descrição</label>
+              <input id={`ad-${aula.id}`} value={description} onChange={(e) => setDescription(e.target.value)} className={shellInput} />
+            </div>
+          </div>
+
+          {aula.content_kind === 'video_upload' && (
+            <div>
+              <label className={shellLabel} htmlFor={`av-${aula.id}`}>
+                {aula.video_path ? 'Trocar o vídeo' : 'Enviar o vídeo'}
+              </label>
+              <input
+                id={`av-${aula.id}`}
+                type="file"
+                accept="video/*"
+                disabled={ocupado}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void aoSubirVideo(f);
+                  e.target.value = '';
+                }}
+                className="text-xs"
+              />
+              {aula.video_path && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No bucket: <code>{aula.video_path}</code>
+                  {' · '}
+                  <a href={`/api/admin/academy/midia?path=${encodeURIComponent(aula.video_path)}`} target="_blank" rel="noopener noreferrer" className="underline">
+                    conferir
+                  </a>
+                </p>
+              )}
+            </div>
+          )}
+
+          {aula.content_kind === 'video_url' && (
+            <div>
+              <label className={shellLabel} htmlFor={`au-${aula.id}`}>Link do vídeo (embed)</label>
+              <input id={`au-${aula.id}`} value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://…" className={shellInput} />
+            </div>
+          )}
+
+          {aula.content_kind === 'text' && (
+            <div>
+              <label className={shellLabel} htmlFor={`ab-${aula.id}`}>Conteúdo</label>
+              <textarea id={`ab-${aula.id}`} value={bodyMd} onChange={(e) => setBodyMd(e.target.value)} rows={6} className={shellInput} />
+            </div>
+          )}
+
+          {/* Visibilidade da aula: herdar é o padrão, e a exceção é explícita. */}
+          <div>
+            <span className={shellLabel}>Aparece em</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => void aoSalvar({ produtos: null })}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+                  herda ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent' : 'bg-surface-hover text-muted-foreground'
+                }`}
+              >
+                herdar do módulo
+              </button>
+              {produtos.map((p) => {
+                const marcado = !herda && (aula.produtos ?? []).includes(p.slug);
+                return (
+                  <button
+                    key={p.slug}
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => {
+                      const base = herda ? modulo.produtos : aula.produtos ?? [];
+                      const proximos = marcado ? base.filter((s) => s !== p.slug) : [...new Set([...base, p.slug])];
+                      void aoSalvar({ produtos: proximos });
+                    }}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+                      marcado ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent' : 'bg-surface-hover text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Material de apoio */}
+          <div>
+            <span className={shellLabel}>Material de apoio</span>
+            <div className="space-y-1">
+              {aula.materiais.map((x) => (
+                <div key={x.id} className="flex items-center gap-2 text-xs">
+                  <Paperclip size={12} className="shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{tamanho(x.size_bytes)}</span>
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => void aoApagarMaterial(x.id)}
+                    className="shrink-0 text-muted-foreground transition hover:text-red-500"
+                    title="Remover"
+                  >
+                    <Trash2 size={12} aria-hidden />
+                  </button>
+                </div>
+              ))}
+              <input
+                type="file"
+                disabled={ocupado}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void aoAnexar(f);
+                  e.target.value = '';
+                }}
+                className="text-xs"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={ocupado}
+            onClick={() =>
+              void aoSalvar({
+                title,
+                description: description || null,
+                ...(aula.content_kind === 'video_url' ? { video_url: videoUrl || null } : {}),
+                ...(aula.content_kind === 'text' ? { body_md: bodyMd } : {}),
+              })
+            }
+            className={shellSecondaryButton}
+          >
+            Salvar aula
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

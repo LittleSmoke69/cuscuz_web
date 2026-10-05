@@ -1,0 +1,59 @@
+/**
+ * Upload do navegador direto para o Storage.
+ *
+ * XMLHttpRequest, e não `fetch`, por um motivo só: `fetch` não reporta
+ * progresso de envio. Numa aula de 600 MB isso é a diferença entre uma barra
+ * andando e uma tela parada que o operador vai recarregar no meio — perdendo o
+ * upload e deixando o arquivo pela metade no bucket.
+ */
+export function enviarArquivo(params: {
+  url: string;
+  arquivo: File;
+  aoProgredir?: (pct: number) => void;
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', params.url, true);
+    xhr.setRequestHeader('content-type', params.arquivo.type || 'application/octet-stream');
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && params.aoProgredir) {
+        params.aoProgredir(Math.round((e.loaded / e.total) * 100));
+      }
+    };
+
+    xhr.onload = () =>
+      xhr.status >= 200 && xhr.status < 300
+        ? resolve()
+        : reject(new Error(mensagemDoErro(xhr.status, xhr.responseText)));
+
+    xhr.onerror = () => reject(new Error('A conexão caiu durante o envio.'));
+    xhr.send(params.arquivo);
+  });
+}
+
+/**
+ * 413 tem causa específica e conserto específico — vale dizer qual.
+ *
+ * O limite que estoura primeiro não é o do bucket, é o `FILE_SIZE_LIMIT` do
+ * storage-api no .env do Supabase. Sem esta mensagem, o operador conclui que o
+ * vídeo "não pode ser enviado" e corta a aula em pedaços.
+ */
+function mensagemDoErro(status: number, corpo: string): string {
+  if (status === 413) {
+    return 'O arquivo passou do limite do Storage. Aumente FILE_SIZE_LIMIT no .env do Supabase e reinicie o serviço.';
+  }
+  if (status === 400 && /mime/i.test(corpo)) {
+    return 'Tipo de arquivo não permitido no bucket academy.';
+  }
+  return `O Storage respondeu ${status}.`;
+}
+
+/** Tamanho legível — o operador precisa saber se são 8 MB ou 800. */
+export function tamanho(bytes: number | null | undefined): string {
+  if (bytes == null) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}

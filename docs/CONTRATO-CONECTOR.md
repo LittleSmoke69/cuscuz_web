@@ -157,6 +157,41 @@ evento puxado e um recebido direto passam pelo mesmo caminho de normalização.
 
 Zero deploy no Cuscuz em qualquer um desses passos.
 
+## Academy: o sentido inverso (produto → Cuscuz)
+
+Todas as rotas acima são o Cuscuz chamando o SaaS. A Academy é a primeira em
+que o SaaS chama o Cuscuz — porque o acervo é da **agência**, não do produto, e
+duplicá-lo em três bancos produziria três versões divergentes da mesma aula na
+primeira correção de título.
+
+O produto não guarda conteúdo. Ele pergunta, a cada carregamento, o que mostrar:
+
+| Rota (no Cuscuz) | O que faz |
+|---|---|
+| `GET /api/internal/academy/v1/catalogo` | Módulos publicados marcados para ESTE produto, com aulas e materiais |
+| `GET /api/internal/academy/v1/midia?path=` | URL assinada e de vida curta do vídeo/arquivo (`&redirect=1` responde 307) |
+| `GET /api/internal/academy/v1/progresso?external_user_id=` | O que aquele aluno já assistiu |
+| `POST /api/internal/academy/v1/progresso` | `{external_user_id, lesson_slug, status, seconds_watched}` |
+
+**Autenticação:** header `x-cuscuz-product: <slug>` + `x-internal-api-key`, com
+a **mesma** `internal_api_key` que o produto já tem (`CUSCUZ_API_KEY`). O par de
+confiança é o mesmo nos dois sentidos; um segundo segredo por produto só seria
+mais uma coisa para cadastrar, rotacionar e esquecer. A credencial aposentada em
+janela de graça também é aceita, porque trocar a chave na VPS não é atômico.
+
+**O que o produto precisa ter:** `CUSCUZ_BASE_URL` no cofre dele. Faltando, a
+Academy some do menu em vez de aparecer quebrada.
+
+**Visibilidade é dado.** `academy_module_products` e `academy_lesson_products`
+dizem em qual SaaS cada coisa aparece; aula sem marcação herda o módulo. A
+rota de mídia confere a visibilidade **de novo** antes de assinar: sem isso, um
+produto com a chave baixaria qualquer arquivo do bucket, inclusive o curso
+marcado só para outro sistema.
+
+**O vídeo não passa pelo app.** Upload é URL assinada do navegador direto para o
+Storage, e leitura é URL assinada do Storage para o navegador. Um arquivo de
+600 MB atravessando uma rota do Next seria memória do container e 413 do proxy.
+
 ## Estado hoje
 
 | Produto | Contrato | Exporta |

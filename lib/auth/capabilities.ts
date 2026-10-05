@@ -37,6 +37,10 @@ export const CAPABILITIES = [
   'users.manage',
   /** Forçar uma rodada de sincronização. Leitura pesada, mas não muda produto. */
   'sync.trigger',
+  /** Ver o acervo da Academy. */
+  'academy.read',
+  /** Criar, editar, publicar aula e decidir em que SaaS ela aparece. */
+  'academy.write',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -47,6 +51,7 @@ const READ_ONLY_SET: readonly Capability[] = ['dashboard.read', 'product.read'];
 
 const ANALYST_SET: readonly Capability[] = [
   ...READ_ONLY_SET,
+  'academy.read',
   'customer.read',
   'customer.pii',
   'billing.read',
@@ -61,6 +66,12 @@ const STAFF_SET: readonly Capability[] = [
   'customer.write',
   'email.write',
   'ops.write',
+  /*
+   * Publicar aula é trabalho de conteúdo, não de credencial: `staff` faz sem
+   * nunca poder trocar a chave de um produto. Quem produz o curso não deveria
+   * precisar do papel que derruba a integração.
+   */
+  'academy.write',
 ];
 
 /**
