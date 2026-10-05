@@ -420,10 +420,20 @@ export default function AcademyView() {
                       chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_published: !m.is_published }).then(() => {}),
                     )
                   }
-                  className="rounded-xl border border-[var(--card-border)] p-2 text-muted-foreground transition hover:text-foreground"
-                  title={m.is_published ? 'Publicado — clique para despublicar' : 'Rascunho — clique para publicar'}
+                  // Com texto, e não só o olho: o olho do módulo e o da aula eram iguais, e
+                  // publicar o módulo achando que publicava a aula deixava a aula em rascunho.
+                  className={m.is_published ? shellSecondaryButton : shellPrimaryButton}
+                  title={m.is_published ? 'Clique para voltar o módulo a rascunho' : 'O módulo está em rascunho'}
                 >
-                  {m.is_published ? <Eye size={14} className="text-cz-ok" aria-hidden /> : <EyeOff size={14} aria-hidden />}
+                  {m.is_published ? (
+                    <>
+                      <Eye size={14} className="text-cz-ok" aria-hidden /> Módulo publicado
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff size={14} aria-hidden /> Publicar módulo
+                    </>
+                  )}
                 </button>
 
                 <button
@@ -816,10 +826,18 @@ function LinhaAula({
           type="button"
           disabled={ocupado}
           onClick={() => void aoSalvar({ is_published: !aula.is_published })}
-          className="rounded-lg border border-[var(--card-border)] p-1.5 text-muted-foreground transition hover:text-foreground"
-          title={aula.is_published ? 'Publicada' : 'Rascunho'}
+          className={aula.is_published ? shellSecondaryButton : shellPrimaryButton}
+          title={aula.is_published ? 'Clique para voltar a aula a rascunho' : 'A aula está em rascunho e não aparece no SaaS'}
         >
-          {aula.is_published ? <Eye size={13} className="text-cz-ok" aria-hidden /> : <EyeOff size={13} aria-hidden />}
+          {aula.is_published ? (
+            <>
+              <Eye size={14} className="text-cz-ok" aria-hidden /> Publicada
+            </>
+          ) : (
+            <>
+              <EyeOff size={14} aria-hidden /> Publicar aula
+            </>
+          )}
         </button>
         <button
           type="button"
