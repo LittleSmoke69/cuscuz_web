@@ -10,6 +10,8 @@ export const runtime = 'nodejs';
 const Body = z.object({
   title: z.string().trim().min(2, 'Dê um título ao módulo'),
   description: z.string().nullable().optional(),
+  /** Slugs dos SaaS: o módulo nasce marcado, em vez de nascer invisível. */
+  produtos: z.array(z.string()).optional(),
 });
 
 /** POST /api/admin/academy/modulos — cria o módulo. O slug é gerado do título. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -10,6 +10,7 @@ import {
   Film,
   Link2,
   Paperclip,
+  Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -86,12 +87,16 @@ const ROTULO_KIND: Record<Kind, string> = {
 export default function AcademyView() {
   const [modulos, setModulos] = useState<Modulo[] | null>(null);
   const [produtos, setProdutos] = useState<Produto[]>([]);
-  const [erro, setErro] = useState<string | null>(null);
+  /** `id` é a ação que falhou: é o que permite mostrar o erro ONDE ele aconteceu. */
+  const [erro, setErro] = useState<{ id: string; msg: string } | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [progresso, setProgresso] = useState<{ id: string; pct: number } | null>(null);
   const [novoModulo, setNovoModulo] = useState('');
+  const [novoProdutos, setNovoProdutos] = useState<string[]>([]);
+  /** Módulo cujo campo de título deve receber o cursor ao abrir. */
+  const [focarTitulo, setFocarTitulo] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const res = await fetch('/api/admin/academy');
@@ -101,7 +106,7 @@ export default function AcademyView() {
       error?: string;
     };
     if (!json.ok || !json.data) {
-      setErro(json.error || 'Não foi possível carregar o acervo');
+      setErro({ id: 'acervo', msg: json.error || 'Não foi possível carregar o acervo' });
       return;
     }
     setModulos(json.data.modulos);
@@ -116,10 +121,34 @@ export default function AcademyView() {
   async function chamar(url: string, metodo: string, corpo?: unknown): Promise<unknown> {
     const res = await fetch(url, {
       method: metodo,
+      credentials: 'include',
       ...(corpo ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) } : {}),
     });
-    const json = (await res.json()) as { ok: boolean; data?: unknown; error?: string };
-    if (!json.ok) throw new Error(json.error || 'Falha na operação');
+
+    /*
+     * A resposta pode não ser JSON.
+     *
+     * Sessão vencida, proxy recusando o método, erro de gateway — tudo isso
+     * volta como HTML, e `res.json()` estourava com "Unexpected token '<'".
+     * O operador lia isso (quando lia) e não tinha como saber que o problema
+     * era a sessão. Agora o status entra na mensagem.
+     */
+    type Envelope = { ok?: boolean; data?: unknown; error?: string };
+    const texto = await res.text();
+    let json: Envelope | null = null;
+    try {
+      json = JSON.parse(texto) as Envelope;
+    } catch {
+      throw new Error(
+        res.status === 401
+          ? 'Sua sessão expirou. Entre de novo e repita a ação.'
+          : `O servidor respondeu ${res.status} sem detalhe.`,
+      );
+    }
+
+    if (!json?.ok) {
+      throw new Error(json?.error || `O servidor respondeu ${res.status}.`);
+    }
     return json.data;
   }
 
@@ -128,10 +157,22 @@ export default function AcademyView() {
     setErro(null);
     try {
       await fn();
-      await carregar();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha na operação');
+      // Também no console: quando a mensagem na tela não basta, o rastro
+      // completo (rota, status, pilha) é o que responde "falhou onde?".
+      console.error(`[academy] ação "${id}" falhou:`, e);
+      setErro({ id, msg: e instanceof Error ? e.message : 'Falha na operação' });
     } finally {
+      /*
+       * Recarrega SEMPRE, inclusive depois de falhar.
+       *
+       * O fluxo tem três passos (cria a aula, sobe o vídeo, liga os dois) e
+       * falhar no segundo deixava a aula já criada fora da tela: o módulo
+       * continuava dizendo "0 aulas" e a impressão era de que nada acontecera.
+       * Mostrar o que de fato entrou é o que permite consertar em vez de
+       * repetir tudo.
+       */
+      await carregar();
       setOcupado(null);
       setProgresso(null);
     }
@@ -175,22 +216,35 @@ export default function AcademyView() {
     return caminho;
   }
 
-  if (erro && !modulos) return <p className="text-sm text-cz-danger">{erro}</p>;
+  if (erro && !modulos) return <p className="text-sm text-cz-danger">{erro.msg}</p>;
   if (!modulos) return <p className="text-sm text-muted-foreground">Carregando…</p>;
 
   return (
     <div className="space-y-5">
-      {erro && <p className="rounded-xl border border-cz-danger/40 bg-cz-danger/10 p-3 text-sm text-cz-danger">{erro}</p>}
+      {/* Fixo no topo da janela: a tela tem metros de rolagem, e um erro no
+          rodapé de um módulo lá embaixo aparecia fora do campo de visão. */}
+      {erro && (
+        <p className="sticky top-3 z-30 rounded-xl border border-cz-danger/40 bg-cz-danger/10 p-3 text-sm text-cz-danger shadow-lg backdrop-blur">
+          {erro.msg}
+        </p>
+      )}
 
       {/* ─── Novo módulo ─── */}
       <form
-        className={`${shellPanel} flex flex-wrap items-end gap-3`}
+        className={`${shellPanel} space-y-3`}
         onSubmit={(e) => {
           e.preventDefault();
           if (!novoModulo.trim()) return;
           void agir('novo', async () => {
-            await chamar('/api/admin/academy/modulos', 'POST', { title: novoModulo.trim() });
+            const { id } = (await chamar('/api/admin/academy/modulos', 'POST', {
+              title: novoModulo.trim(),
+              produtos: novoProdutos,
+            })) as { id: string };
             setNovoModulo('');
+            setNovoProdutos([]);
+            // Já abre o módulo recém-criado: o passo seguinte é sempre
+            // adicionar a primeira aula, e deixá-lo fechado escondia isso.
+            setAberto(id);
           });
         }}
       >
@@ -207,6 +261,46 @@ export default function AcademyView() {
             className={shellInput}
           />
         </div>
+
+        {/*
+          O sistema é escolhido ANTES de criar.
+          
+          Antes o módulo nascia sem nenhum, invisível em todo lugar, e marcar
+          era um segundo passo que ninguém lembrava de fazer — o módulo ficava
+          pronto, publicado, e não aparecia em SaaS nenhum.
+        */}
+        <div>
+          <span className={shellLabel}>Aparece em</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {produtos.map((prod) => {
+              const marcado = novoProdutos.includes(prod.slug);
+              return (
+                <button
+                  key={prod.slug}
+                  type="button"
+                  onClick={() =>
+                    setNovoProdutos((atuais) =>
+                      marcado ? atuais.filter((x) => x !== prod.slug) : [...atuais, prod.slug],
+                    )
+                  }
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+                    marcado
+                      ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
+                      : 'bg-surface-hover text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {prod.name}
+                </button>
+              );
+            })}
+            {novoProdutos.length === 0 && (
+              <span className="text-xs text-cz-warn">
+                escolha ao menos um — sem isso o módulo não aparece para ninguém
+              </span>
+            )}
+          </div>
+        </div>
+
         <button type="submit" disabled={ocupado === 'novo'} className={shellPrimaryButton}>
           <Plus size={14} aria-hidden /> Criar
         </button>
@@ -231,6 +325,30 @@ export default function AcademyView() {
               >
                 {expandido ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
                 <span className="truncate text-base font-semibold">{m.title}</span>
+                {/* O nome se edita no campo lá dentro, e ninguém adivinha isso
+                    olhando um título que parece só um rótulo. O lápis abre o
+                    módulo já com o campo focado. */}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Renomear ${m.title}`}
+                  title="Renomear"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAberto(m.id);
+                    setFocarTitulo(m.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setAberto(m.id);
+                    setFocarTitulo(m.id);
+                  }}
+                  className="shrink-0 rounded p-1 text-muted-foreground transition hover:text-foreground"
+                >
+                  <Pencil size={13} aria-hidden />
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {m.aulas.length} aula{m.aulas.length === 1 ? '' : 's'}
                 </span>
@@ -337,9 +455,23 @@ export default function AcademyView() {
 
             {expandido && (
               <div className="mt-4 space-y-4 border-t border-[var(--card-border)] pt-4">
+                {/*
+                  O erro repetido aqui dentro não é redundância: o aviso do
+                  topo some do campo de visão quando se está trabalhando num
+                  módulo no fim de uma lista longa, e foi assim que uma falha
+                  ao criar aula passou por "não aconteceu nada".
+                */}
+                {erro && (erro.id === m.id || erro.id === `nova-${m.id}` || m.aulas.some((a) => a.id === erro.id)) && (
+                  <p className="rounded-xl border border-cz-danger/40 bg-cz-danger/10 p-3 text-sm text-cz-danger">
+                    {erro.msg}
+                  </p>
+                )}
+
                 <EditorModulo
                   modulo={m}
                   ocupado={ocupado === m.id}
+                  focar={focarTitulo === m.id}
+                  aoFocar={() => setFocarTitulo(null)}
                   aoSalvar={(campos) => agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', campos).then(() => {}))}
                 />
 
@@ -429,21 +561,39 @@ export default function AcademyView() {
 function EditorModulo({
   modulo,
   ocupado,
+  focar,
+  aoFocar,
   aoSalvar,
 }: {
   modulo: Modulo;
   ocupado: boolean;
+  focar: boolean;
+  aoFocar: () => void;
   aoSalvar: (campos: Record<string, unknown>) => Promise<void>;
 }) {
   const [title, setTitle] = useState(modulo.title);
   const [description, setDescription] = useState(modulo.description ?? '');
   const [salvo, setSalvo] = useState(false);
+  const campoTitulo = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!focar) return;
+    campoTitulo.current?.focus();
+    campoTitulo.current?.select();
+    aoFocar();
+  }, [focar, aoFocar]);
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div>
         <label className={shellLabel} htmlFor={`t-${modulo.id}`}>Título</label>
-        <input id={`t-${modulo.id}`} value={title} onChange={(e) => setTitle(e.target.value)} className={shellInput} />
+        <input
+          ref={campoTitulo}
+          id={`t-${modulo.id}`}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className={shellInput}
+        />
       </div>
       <div>
         <label className={shellLabel} htmlFor={`d-${modulo.id}`}>Descrição</label>

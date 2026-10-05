@@ -68,8 +68,22 @@ async function trocarVisibilidade(
 
 // ─── Módulos ────────────────────────────────────────────────────────────────
 
-export async function criarModulo(params: { title: string; description?: string | null }) {
+export async function criarModulo(params: {
+  title: string;
+  description?: string | null;
+  /** Slugs dos SaaS onde ele aparece. O módulo nasce já marcado. */
+  produtos?: string[];
+}) {
   const slug = await slugLivre('academy_modules', params.title);
+
+  /*
+   * Os produtos são resolvidos ANTES do insert.
+   *
+   * Um slug errado aqui falha sem ter criado nada; na ordem inversa, o módulo
+   * ficaria no banco sem sistema nenhum — invisível em todo lugar — e o
+   * operador teria que descobrir sozinho que precisa marcar de novo.
+   */
+  const produtoIds = params.produtos?.length ? await idsDosProdutos(params.produtos) : [];
 
   const { data, error } = await supabaseService
     .from('academy_modules')
@@ -78,8 +92,17 @@ export async function criarModulo(params: { title: string; description?: string 
     .single();
 
   if (error || !data) throw new Error(`Falha ao criar o módulo: ${error?.message ?? 'sem retorno'}`);
+  const criado = data as { id: string; slug: string };
+
+  if (produtoIds.length > 0) {
+    const { error: erroVisibilidade } = await supabaseService
+      .from('academy_module_products')
+      .insert(produtoIds.map((product_id) => ({ module_id: criado.id, product_id })));
+    if (erroVisibilidade) throw new Error(`academy_module_products: ${erroVisibilidade.message}`);
+  }
+
   esquecerCatalogos();
-  return data as { id: string; slug: string };
+  return criado;
 }
 
 export interface CamposModulo {
