@@ -26,7 +26,16 @@ export async function GET(req: NextRequest) {
     const caminho = req.nextUrl.searchParams.get('path');
     if (!caminho) return Response.json({ ok: false, error: 'Informe path' }, { status: 400 });
 
-    if (!(await caminhoLiberadoPara(produto.id, caminho))) {
+    /*
+     * O recorte viaja junto na conferência.
+     *
+     * Sem isso, a página pública pediria a URL de uma aula paga e o Cuscuz
+     * assinaria — ela está no catálogo interno do mesmo produto. O filtro
+     * precisa ser o MESMO que montou a lista que o visitante viu.
+     */
+    const recorte = req.nextUrl.searchParams.get('publico') === '1' ? 'publico' : 'interno';
+
+    if (!(await caminhoLiberadoPara(produto.id, caminho, recorte))) {
       return Response.json({ ok: false, error: 'Arquivo não disponível para este produto' }, { status: 403 });
     }
 

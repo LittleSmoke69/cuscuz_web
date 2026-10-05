@@ -17,8 +17,17 @@ export const runtime = 'nodejs';
 export async function GET(req: NextRequest) {
   try {
     const produto = await produtoChamando(req);
-    const modulos = await catalogoDoProduto(produto.id);
-    return Response.json({ ok: true, data: { produto: produto.slug, modulos } });
+
+    /*
+     * `?publico=1` devolve só os módulos marcados como grátis.
+     *
+     * É a mesma rota de propósito: o corte entre o que é de aluno e o que é de
+     * visitante é UM filtro, e duplicar o endpoint faria a vitrine grátis
+     * envelhecer separada do catálogo pago na primeira mudança de formato.
+     */
+    const recorte = req.nextUrl.searchParams.get('publico') === '1' ? 'publico' : 'interno';
+    const modulos = await catalogoDoProduto(produto.id, recorte);
+    return Response.json({ ok: true, data: { produto: produto.slug, recorte, modulos } });
   } catch (e) {
     return academyAuthResposta(e);
   }

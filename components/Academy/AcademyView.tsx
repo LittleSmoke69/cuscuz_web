@@ -65,6 +65,8 @@ interface Modulo {
   description: string | null;
   thumbnail_path: string | null;
   is_published: boolean;
+  /** true = também aparece na landing do produto, sem conta. */
+  is_public: boolean;
   produtos: string[];
   aulas: Aula[];
   materiais: Material[];
@@ -268,6 +270,30 @@ export default function AcademyView() {
                   );
                 })}
 
+                {/* Grátis é decisão SEPARADA de publicado: um módulo pode
+                    estar no ar para os alunos e não na vitrine pública. */}
+                <button
+                  type="button"
+                  disabled={ocupado === m.id}
+                  onClick={() =>
+                    void agir(m.id, () =>
+                      chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_public: !m.is_public }).then(() => {}),
+                    )
+                  }
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+                    m.is_public
+                      ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
+                      : 'bg-surface-hover text-muted-foreground hover:text-foreground'
+                  }`}
+                  title={
+                    m.is_public
+                      ? 'Aparece na landing do produto, sem conta'
+                      : 'Só para quem tem conta — clique para liberar na landing'
+                  }
+                >
+                  grátis
+                </button>
+
                 <button
                   type="button"
                   disabled={ocupado === m.id}
@@ -276,7 +302,7 @@ export default function AcademyView() {
                       chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_published: !m.is_published }).then(() => {}),
                     )
                   }
-                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:text-foreground"
+                  className="rounded-xl border border-[var(--card-border)] p-2 text-muted-foreground transition hover:text-foreground"
                   title={m.is_published ? 'Publicado — clique para despublicar' : 'Rascunho — clique para publicar'}
                 >
                   {m.is_published ? <Eye size={14} className="text-cz-ok" aria-hidden /> : <EyeOff size={14} aria-hidden />}
@@ -300,6 +326,12 @@ export default function AcademyView() {
             {m.produtos.length === 0 && (
               <p className="mt-2 text-xs text-cz-warn">
                 Sem sistema marcado: este módulo não aparece para nenhum aluno.
+              </p>
+            )}
+
+            {m.is_public && !m.is_published && (
+              <p className="mt-2 text-xs text-cz-warn">
+                Marcado como grátis, mas ainda em rascunho — a landing só mostra módulo publicado.
               </p>
             )}
 

@@ -12,6 +12,8 @@ const Body = z.object({
   description: z.string().nullable().optional(),
   thumbnail_path: z.string().nullable().optional(),
   is_published: z.boolean().optional(),
+  /** true = também aparece na landing do produto, para quem não tem conta. */
+  is_public: z.boolean().optional(),
   /** Slugs dos SaaS onde o módulo aparece. Lista vazia = não aparece em nenhum. */
   produtos: z.array(z.string()).optional(),
 });

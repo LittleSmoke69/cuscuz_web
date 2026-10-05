@@ -87,6 +87,8 @@ export interface CamposModulo {
   description?: string | null;
   thumbnail_path?: string | null;
   is_published?: boolean;
+  /** true = o módulo aparece na landing do produto, sem conta. */
+  is_public?: boolean;
   produtos?: string[];
 }
 

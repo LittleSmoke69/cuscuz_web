@@ -46,9 +46,12 @@ export interface ModuloRow {
   thumbnail_path: string | null;
   order_index: number;
   is_published: boolean;
+  /** true = aparece na landing do produto, sem conta. */
+  is_public: boolean;
 }
 
-const COLUNAS_MODULO = 'id, slug, title, description, thumbnail_path, order_index, is_published';
+const COLUNAS_MODULO =
+  'id, slug, title, description, thumbnail_path, order_index, is_published, is_public';
 const COLUNAS_AULA =
   'id, module_id, slug, title, description, content_kind, video_path, video_url, body_md, thumbnail_path, duration_seconds, order_index, is_published';
 const COLUNAS_MATERIAL =
@@ -130,7 +133,13 @@ export async function acervoCompleto() {
  * regra de herança ("aula sem marcação segue o módulo") não existe em SQL sem
  * um NOT EXISTS que o PostgREST não expressa bem.
  */
-export async function catalogoDoProduto(productId: string) {
+/**
+ * `interno` = tudo que o produto mostra a quem tem conta.
+ * `publico` = só os módulos marcados como grátis, para a landing.
+ */
+export type Recorte = 'interno' | 'publico';
+
+export async function catalogoDoProduto(productId: string, recorte: Recorte = 'interno') {
   /*
    * Cache curto, e ele existe por causa da rota de mídia.
    *
@@ -140,7 +149,9 @@ export async function catalogoDoProduto(productId: string) {
    * demore a valer: o aluno que já estava com a página aberta perde o acesso
    * na próxima assinatura, não daqui a horas.
    */
-  return comCache(`academy:catalogo:${productId}`, 30, () => montarCatalogo(productId));
+  return comCache(`academy:catalogo:${recorte}:${productId}`, 30, () =>
+    montarCatalogo(productId, recorte),
+  );
 }
 
 /** Invalida o catálogo de todos os produtos. Chamado pela edição no painel. */
@@ -148,7 +159,7 @@ export function esquecerCatalogos(): void {
   invalidar('academy:catalogo:');
 }
 
-async function montarCatalogo(productId: string) {
+async function montarCatalogo(productId: string, recorte: Recorte) {
   const [modulos, aulas, materiais, porModulo, porAula] = await Promise.all([
     ler<ModuloRow>('academy_modules', COLUNAS_MODULO, ['order_index', 'created_at']),
     ler<AulaRow>('academy_lessons', COLUNAS_AULA, ['module_id', 'order_index']),
@@ -158,7 +169,10 @@ async function montarCatalogo(productId: string) {
   ]);
 
   const visiveis = modulos.filter(
-    (m) => m.is_published && (porModulo.get(m.id) ?? []).includes(productId),
+    (m) =>
+      m.is_published &&
+      (porModulo.get(m.id) ?? []).includes(productId) &&
+      (recorte === 'interno' || m.is_public),
   );
 
   return visiveis
@@ -169,6 +183,7 @@ async function montarCatalogo(productId: string) {
       description: m.description,
       thumbnail_path: m.thumbnail_path,
       order_index: m.order_index,
+      is_public: m.is_public,
       materiais: materiais
         .filter((x) => x.module_id === m.id && !x.lesson_id && x.is_published)
         .map(materialPublico),
@@ -217,8 +232,12 @@ function materialPublico(x: MaterialRow) {
  * esta conferência, um produto com a chave pediria a URL assinada de qualquer
  * arquivo — inclusive da aula marcada só para outro sistema.
  */
-export async function caminhoLiberadoPara(productId: string, caminho: string): Promise<boolean> {
-  const catalogo = await catalogoDoProduto(productId);
+export async function caminhoLiberadoPara(
+  productId: string,
+  caminho: string,
+  recorte: Recorte = 'interno',
+): Promise<boolean> {
+  const catalogo = await catalogoDoProduto(productId, recorte);
   for (const m of catalogo) {
     if (m.thumbnail_path === caminho) return true;
     if (m.materiais.some((x) => x.file_path === caminho)) return true;
@@ -232,7 +251,7 @@ export async function caminhoLiberadoPara(productId: string, caminho: string): P
 
 /** A aula existe e este produto pode vê-la? Usado pelo registro de progresso. */
 export async function aulaVisivelPara(productId: string, lessonSlug: string): Promise<string | null> {
-  const catalogo = await catalogoDoProduto(productId);
+  const catalogo = await catalogoDoProduto(productId, 'interno');
   for (const m of catalogo) {
     const aula = m.aulas.find((a) => a.slug === lessonSlug);
     if (aula) return aula.id;
