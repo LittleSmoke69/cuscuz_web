@@ -68,11 +68,11 @@ interface Dados {
 
 const STATUS: Record<string, { rotulo: string; classe: string; titulo: string }> = {
   sent: { rotulo: 'enviado', classe: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400', titulo: 'Saiu pelo SMTP sem erro' },
-  pending: { rotulo: 'na fila', classe: 'bg-amber-500/15 text-amber-700 dark:text-amber-400', titulo: 'Agendado, esperando o cron drenar' },
-  processing: { rotulo: 'enviando', classe: 'bg-amber-500/15 text-amber-700 dark:text-amber-400', titulo: 'Reservado por uma execução do cron' },
+  pending: { rotulo: 'na fila', classe: 'bg-cz-warn/15 text-cz-warn', titulo: 'Agendado, esperando o cron drenar' },
+  processing: { rotulo: 'enviando', classe: 'bg-cz-warn/15 text-cz-warn', titulo: 'Reservado por uma execução do cron' },
   skipped: { rotulo: 'pulado', classe: 'bg-slate-500/15 text-slate-600 dark:text-slate-400', titulo: 'Decidiu-se não enviar — o motivo está ao lado' },
   suppressed: { rotulo: 'suprimido', classe: 'bg-slate-500/15 text-slate-600 dark:text-slate-400', titulo: 'Endereço na lista de supressão' },
-  failed: { rotulo: 'falhou', classe: 'bg-red-500/15 text-red-700 dark:text-red-400', titulo: 'Tentativas esgotadas' },
+  failed: { rotulo: 'falhou', classe: 'bg-cz-danger/15 text-cz-danger', titulo: 'Tentativas esgotadas' },
   cancelled: { rotulo: 'cancelado', classe: 'bg-slate-500/15 text-slate-600 dark:text-slate-400', titulo: 'Cancelado antes de sair' },
 };
 
@@ -237,7 +237,7 @@ export default function Envios({ produto }: { produto: string }) {
                         </span>
                       ) : (
                         <span
-                          className="inline-block rounded bg-red-500/15 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:text-red-400"
+                          className="inline-block rounded bg-cz-danger/15 px-1.5 py-0.5 text-xs font-medium text-cz-danger"
                           title="Este SaaS não tem motor de e-mail — ninguém avisou o cliente"
                         >
                           ninguém

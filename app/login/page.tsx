@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Marca from '@/components/Marca';
 import { shellInput, shellLabel, shellPrimaryButton } from '@/lib/shellStyles';
 
 type Step = 'senha' | 'cadastrar-mfa' | 'codigo' | 'recuperacao';
@@ -128,23 +129,36 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-12">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12">
+      {/*
+        O mesmo halo do hero da landing: um azul que ilumina o fundo e um
+        amarelo fraco por baixo. É o que faz esta tela parecer a continuação do
+        site em vez de um formulário genérico — e é só decoração, então sai do
+        caminho de quem usa leitor de tela.
+      */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-700 dark:opacity-100"
+        style={{
+          background:
+            'radial-gradient(closest-side at 50% 38%, rgba(34,78,190,0.38), transparent 72%), radial-gradient(40% 30% at 50% 62%, rgba(253,217,44,0.08), transparent 70%)',
+        }}
+      />
+
       <div className="w-full max-w-md">
-        <div className="mb-8 flex items-center gap-2.5">
-          <span
-            aria-hidden
-            className="h-9 w-9 rounded-lg bg-[image:var(--cz-gradient)] shadow-[0_4px_14px_rgba(240,165,0,0.3)]"
-          />
-          <div>
-            <p className="text-base font-bold uppercase tracking-tight">Cuscuz</p>
-            <p className="text-xs text-muted-foreground">Painel da agência</p>
-          </div>
+        <div className="mb-8 flex flex-col items-start gap-3">
+          <Marca className="h-10" />
+          <p className="text-[11.5px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            Painel da agência
+          </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md">
+        <div className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_24px_60px_-28px_rgba(3,13,36,0.6)]">
           {step === 'senha' && (
             <form onSubmit={enviarSenha} className="space-y-4">
-              <h1 className="text-lg font-semibold">Entrar</h1>
+              <h1 className="text-[26px] font-normal leading-tight tracking-[-0.035em]">
+                Entrar
+              </h1>
 
               {/* Diz por que a pessoa voltou para cá, em vez de só reaparecer
                   em branco como se nada tivesse acontecido. */}
@@ -194,7 +208,7 @@ function LoginForm() {
 
           {step === 'cadastrar-mfa' && enroll && (
             <div className="space-y-4">
-              <h1 className="text-lg font-semibold">Cadastrar verificação em duas etapas</h1>
+              <h1 className="text-[22px] font-normal leading-tight tracking-[-0.03em]">Cadastrar verificação em duas etapas</h1>
               <p className="text-sm text-muted">
                 Seu perfil exige segunda etapa. Leia o QR no app de autenticação e confirme com o
                 código gerado.
@@ -246,7 +260,7 @@ function LoginForm() {
 
           {step === 'codigo' && (
             <form onSubmit={enviarCodigo} className="space-y-4">
-              <h1 className="text-lg font-semibold">Código de verificação</h1>
+              <h1 className="text-[22px] font-normal leading-tight tracking-[-0.03em]">Código de verificação</h1>
               <p className="text-sm text-muted">Digite o código do seu app de autenticação.</p>
 
               <div>
@@ -276,7 +290,7 @@ function LoginForm() {
 
           {step === 'recuperacao' && recoveryCodes && (
             <div className="space-y-4">
-              <h1 className="text-lg font-semibold">Guarde estes códigos</h1>
+              <h1 className="text-[22px] font-normal leading-tight tracking-[-0.03em]">Guarde estes códigos</h1>
               <p className="text-sm text-muted">
                 São dez códigos de uso único, e esta é a única vez que eles aparecem. Imprima ou
                 anote fora do computador: sem eles, perder o celular significa recuperar a conta

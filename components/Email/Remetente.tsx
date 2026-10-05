@@ -181,7 +181,7 @@ export default function Remetente() {
                     </>
                   ) : (
                     <>
-                      <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0 text-cz-warn" aria-hidden />
                       <span className="text-muted">
                         Autentica por <strong>{p.caixa}</strong>, domínio diferente do remetente. DKIM e SPF
                         desalinham e o DMARC do destinatário pode mandar para spam. Uma caixa no domínio do

@@ -143,7 +143,7 @@ export default function ResumoView() {
           { r: `Reembolsos (${r.dias}d)`, v: brl(r.consolidado.reembolsado_cents), sub: `${num(r.consolidado.recusados)} recusa(s)` },
           { r: 'Eventos recebidos', v: num(r.eventos.total), sub: r.eventos.sem_dono > 0 ? `${r.eventos.sem_dono} sem dono` : 'todos atribuídos' },
         ].map((c) => (
-          <div key={c.r} className="rounded-xl border border-[var(--card-border)] bg-[var(--card-bg)] p-4 shadow-md">
+          <div key={c.r} className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-4 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{c.r}</p>
             <p className="mt-1 text-2xl font-bold">{c.v}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{c.sub}</p>

@@ -172,7 +172,7 @@ export default function AcademyView() {
 
   return (
     <div className="space-y-5">
-      {erro && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-cz-danger dark:border-red-900/50 dark:bg-red-950/30">{erro}</p>}
+      {erro && <p className="rounded-xl border border-cz-danger/40 bg-cz-danger/10 p-3 text-sm text-cz-danger">{erro}</p>}
 
       {/* ─── Novo módulo ─── */}
       <form
@@ -280,7 +280,7 @@ export default function AcademyView() {
                     if (!window.confirm(`Apagar "${m.title}" com ${m.aulas.length} aula(s) e os arquivos? Não tem volta.`)) return;
                     void agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'DELETE').then(() => {}));
                   }}
-                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:border-red-500/50 hover:text-red-500"
+                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:border-cz-danger/50 hover:text-cz-danger"
                   title="Apagar módulo"
                 >
                   <Trash2 size={14} aria-hidden />
@@ -536,7 +536,7 @@ function LinhaAula({
           type="button"
           disabled={ocupado}
           onClick={aoApagar}
-          className="rounded-lg border border-[var(--card-border)] p-1.5 text-muted-foreground transition hover:border-red-500/50 hover:text-red-500"
+          className="rounded-lg border border-[var(--card-border)] p-1.5 text-muted-foreground transition hover:border-cz-danger/50 hover:text-cz-danger"
           title="Apagar aula"
         >
           <Trash2 size={13} aria-hidden />
@@ -658,7 +658,7 @@ function LinhaAula({
                     type="button"
                     disabled={ocupado}
                     onClick={() => void aoApagarMaterial(x.id)}
-                    className="shrink-0 text-muted-foreground transition hover:text-red-500"
+                    className="shrink-0 text-muted-foreground transition hover:text-cz-danger"
                     title="Remover"
                   >
                     <Trash2 size={12} aria-hidden />

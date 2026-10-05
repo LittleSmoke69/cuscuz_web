@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Marca from '@/components/Marca';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
@@ -15,9 +16,11 @@ import {
   Moon,
   Settings,
   Sun,
+  Menu,
   Users,
   Webhook,
   Wrench,
+  X,
 } from 'lucide-react';
 import type { Capability } from '@/lib/auth/capabilities';
 
@@ -57,6 +60,7 @@ const NAV: {
 ];
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [menuAberto, setMenuAberto] = useState(false);
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [dark, setDark] = useState(false);
@@ -164,89 +168,152 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  /*
+   * O conteúdo da barra lateral vive numa função porque ele aparece em DOIS
+   * lugares: fixo no desktop e numa gaveta no celular. Duplicar o JSX faria o
+   * item de menu novo nascer só num dos dois — foi assim que a Academy quase
+   * ficou de fora do telefone.
+   */
+  const conteudoDaBarra = (
+    <>
+      <Link
+        href="/painel"
+        onClick={() => setMenuAberto(false)}
+        className="flex items-center px-5 py-5"
+        aria-label="Cuscuz com Marketing"
+      >
+        <Marca className="h-7" />
+      </Link>
+
+      <nav className="flex-1 space-y-0.5 px-3 py-2">
+        {NAV.filter((item) => me.capabilities.includes(item.cap)).map((item) => {
+          const Icon = item.icon;
+          const ativo = pathname === item.href;
+
+          if (!item.pronto) {
+            return (
+              <span
+                key={item.href}
+                className="flex cursor-not-allowed items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-muted-foreground/50"
+                title={`Entra na fase ${item.fase}`}
+              >
+                <Icon size={16} aria-hidden />
+                <span className="flex-1">{item.label}</span>
+                <span className="text-[10px] font-medium uppercase">F{item.fase}</span>
+              </span>
+            );
+          }
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={() => setMenuAberto(false)}
+              aria-current={ativo ? 'page' : undefined}
+              className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition ${
+                ativo
+                  ? 'bg-[var(--cz-accent-bg)] font-medium text-cz-accent-text dark:text-cz-accent'
+                  : 'text-muted hover:bg-surface-hover hover:text-foreground'
+              }`}
+            >
+              {/* Risco amarelo na borda: diz onde se está mesmo para quem não
+                  distingue o preenchimento suave do fundo. */}
+              {ativo && (
+                <span
+                  aria-hidden
+                  className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-cz-accent"
+                />
+              )}
+              <Icon size={16} aria-hidden />
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-[var(--shell-sidebar-border)] px-3 py-3">
+        {/* O bloco do usuário é a porta do perfil — é onde se liga ou desliga
+            a verificação em duas etapas, que hoje é opcional. */}
+        <Link
+          href="/painel/perfil"
+          onClick={() => setMenuAberto(false)}
+          aria-current={pathname === '/painel/perfil' ? 'page' : undefined}
+          className={`mb-2 block rounded-xl px-2 py-1.5 transition hover:bg-surface-hover ${
+            pathname === '/painel/perfil' ? 'bg-[var(--cz-accent-bg)]' : ''
+          }`}
+        >
+          <p className="truncate text-sm font-medium">{me.user.full_name || me.user.email}</p>
+          <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">{me.user.role}</p>
+        </Link>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={dark ? 'Usar tema claro' : 'Usar tema escuro'}
+            className="rounded-xl p-2 text-muted transition hover:bg-surface-hover hover:text-foreground"
+          >
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <button
+            type="button"
+            onClick={sair}
+            className="flex-1 rounded-xl px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted transition hover:bg-surface-hover hover:text-foreground"
+          >
+            Sair
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--shell-sidebar-border)] bg-[var(--shell-sidebar)] md:flex">
-        <div className="flex items-center gap-2.5 px-5 py-5">
-          <span
-            aria-hidden
-            className="h-8 w-8 rounded-lg bg-[image:var(--cz-gradient)] shadow-[0_4px_14px_rgba(240,165,0,0.3)]"
-          />
-          <span className="text-sm font-bold uppercase tracking-tight">Cuscuz</span>
-        </div>
-
-        <nav className="flex-1 space-y-0.5 px-3 py-2">
-          {NAV.filter((item) => me.capabilities.includes(item.cap)).map((item) => {
-            const Icon = item.icon;
-            const ativo = pathname === item.href;
-            const disponivel = item.pronto;
-
-            if (!disponivel) {
-              return (
-                <span
-                  key={item.href}
-                  className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-muted-foreground/50"
-                  title={`Entra na fase ${item.fase}`}
-                >
-                  <Icon size={16} aria-hidden />
-                  <span className="flex-1">{item.label}</span>
-                  <span className="text-[10px] font-medium uppercase">F{item.fase}</span>
-                </span>
-              );
-            }
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={ativo ? 'page' : undefined}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
-                  ativo
-                    ? 'bg-[var(--cz-accent-bg)] font-medium text-cz-accent-text dark:text-cz-accent'
-                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
-                }`}
-              >
-                <Icon size={16} aria-hidden />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-[var(--shell-sidebar-border)] px-3 py-3">
-          {/* O bloco do usuário é a porta do perfil — é onde se liga ou desliga
-              a verificação em duas etapas, que hoje é opcional. */}
-          <Link
-            href="/painel/perfil"
-            aria-current={pathname === '/painel/perfil' ? 'page' : undefined}
-            className={`mb-2 block rounded-lg px-2 py-1.5 transition hover:bg-surface-hover ${
-              pathname === '/painel/perfil' ? 'bg-[var(--cz-accent-bg)]' : ''
-            }`}
-          >
-            <p className="truncate text-sm font-medium">{me.user.full_name || me.user.email}</p>
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">{me.user.role}</p>
-          </Link>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={dark ? 'Usar tema claro' : 'Usar tema escuro'}
-              className="rounded-lg p-2 text-muted transition hover:bg-surface-hover hover:text-foreground"
-            >
-              {dark ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-            <button
-              type="button"
-              onClick={sair}
-              className="flex-1 rounded-lg px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted transition hover:bg-surface-hover hover:text-foreground"
-            >
-              Sair
-            </button>
-          </div>
-        </div>
+        {conteudoDaBarra}
       </aside>
 
-      <main className="min-w-0 flex-1 bg-[var(--shell-main)]">{children}</main>
+      {/* ─── Celular: barra fixa e gaveta ───────────────────────────────────
+          A barra lateral era `hidden md:flex` e NADA ocupava o lugar dela: no
+          telefone o painel abria sem nenhum caminho entre as telas. */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-[var(--shell-sidebar-border)] bg-[var(--shell-sidebar)]/85 px-4 py-3 backdrop-blur-md md:hidden">
+          <button
+            type="button"
+            onClick={() => setMenuAberto(true)}
+            aria-label="Abrir menu"
+            className="rounded-xl border border-[var(--card-border)] p-2 text-muted transition hover:text-foreground"
+          >
+            <Menu size={18} />
+          </button>
+          <Link href="/painel" aria-label="Cuscuz com Marketing">
+            <Marca className="h-6" />
+          </Link>
+        </header>
+
+        {menuAberto && (
+          <div className="fixed inset-0 z-50 md:hidden">
+            <button
+              type="button"
+              aria-label="Fechar menu"
+              onClick={() => setMenuAberto(false)}
+              className="absolute inset-0 bg-[#030d24]/70 backdrop-blur-sm"
+            />
+            <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-[var(--shell-sidebar-border)] bg-[var(--shell-sidebar)]">
+              <button
+                type="button"
+                onClick={() => setMenuAberto(false)}
+                aria-label="Fechar menu"
+                className="absolute right-3 top-4 rounded-xl p-2 text-muted transition hover:text-foreground"
+              >
+                <X size={18} />
+              </button>
+              {conteudoDaBarra}
+            </aside>
+          </div>
+        )}
+
+        <main className="min-w-0 flex-1 bg-[var(--shell-main)]">{children}</main>
+      </div>
     </div>
   );
 }

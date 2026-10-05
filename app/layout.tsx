@@ -1,10 +1,21 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import { Geist, Instrument_Serif } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+/*
+ * As MESMAS duas fontes da landing, carregadas no topo da árvore.
+ *
+ * Antes o painel usava Inter e o site Geist + Instrument Serif, cada um
+ * declarando as suas. Quem saía da home e entrava no painel trocava de
+ * tipografia no meio do caminho — e a landing continua funcionando porque
+ * `.lp` lê as mesmas variáveis, agora definidas em `<html>`.
+ */
+const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
+const instrumentSerif = Instrument_Serif({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: '400',
+  style: ['normal', 'italic'],
+  variable: '--font-instrument-serif',
   display: 'swap',
 });
 
@@ -21,7 +32,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" className={inter.variable} suppressHydrationWarning>
+    <html
+      lang="pt-BR"
+      className={`${geist.variable} ${instrumentSerif.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/*
           Tema aplicado antes da primeira pintura. Sem isto o painel pisca

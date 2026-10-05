@@ -6,58 +6,70 @@
 /* =========================================================================
    CUSCUZ COM MARKETING — tokens de cor
 
-   O acento é o âmbar do milho, que é de onde vem o nome da agência. Escolhido
-   também por contraste de marca: ao lado do verde do ZapFlows e do emerald do
-   ZapTurboMax, um painel âmbar nunca é confundido com um dos produtos que ele
-   supervisiona — o que importa quando se tem quatro abas abertas e uma delas
-   escreve em produção.
+   Mesma paleta da landing: azul-noite #030D24, amarelo #FDD92C, branco. Os
+   valores são os de `components/Landing/base.css`, não uma aproximação — quem
+   sai do site e entra no painel tem que ver a mesma marca, e duas paletas
+   "parecidas" divergem na primeira troca de tom.
+
+   O que NÃO vem junto é a densidade da landing: aqui as superfícies são mais
+   compactas e o amarelo aparece em dose menor. Página de venda pode gritar;
+   painel que grita cansa em dez minutos de uso, e o acento perde justamente a
+   função de apontar o que importa.
    ========================================================================= */
 
 :root {
-  --font-cz-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-cz-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  /* O serifado italic é a assinatura da marca na landing. No painel ele fica
+     só nos títulos de página — em dado tabular atrapalha a leitura. */
+  --font-cz-serif: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
   --font-cz-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
 
-  /* Tema claro */
-  --background: #faf8f4;
-  --foreground: #16120a;
+  /* Marca */
+  --cz-navy: #030d24;
+  --cz-yellow: #fdd92c;
+
+  /* Tema claro — espelha o `html[data-theme="light"] .lp` da landing */
+  --background: #f6f7fb;
+  --foreground: #030d24;
   --card-bg: #ffffff;
-  --card-border: #e6ded0;
+  --card-border: rgba(3, 13, 36, 0.1);
   --input-bg: #ffffff;
-  --input-border: #c8bca7;
-  --muted: #554d3e;
-  --muted-foreground: #776e5e;
-  --surface-hover: #f3eee4;
+  --input-border: rgba(3, 13, 36, 0.2);
+  --muted: rgba(3, 13, 36, 0.66);
+  --muted-foreground: rgba(3, 13, 36, 0.5);
+  --surface-hover: #eceff7;
 
-  /* Acento Cuscuz */
-  --cz-accent: #f0a500;
-  --cz-accent-hover: #d79200;
-  --cz-accent-light: #ffc233;
-  --cz-accent-dark: #a86f00;
-  --cz-accent-rgb: 240, 165, 0;
-  --cz-accent-bg: rgba(240, 165, 0, 0.12);
-  --cz-accent-bg-hover: rgba(240, 165, 0, 0.2);
-  --cz-accent-border: rgba(240, 165, 0, 0.35);
-  /* Âmbar escurecido para TEXTO sobre fundo claro: o acento puro sobre branco
-     fica em ~2:1 e não passa em contraste. */
-  --cz-accent-text: #8a5a00;
-  /* Cor do texto SOBRE o acento — quase preto, porque âmbar é claro demais
-     para carregar texto branco. */
-  --cz-on-accent: #1a1203;
-  --cz-gradient: linear-gradient(135deg, #e08700 0%, #ffc233 100%);
+  /* Acento */
+  --cz-accent: #fdd92c;
+  --cz-accent-hover: #ffe773;
+  --cz-accent-light: #ffe773;
+  --cz-accent-dark: #f0c000;
+  --cz-accent-rgb: 253, 217, 44;
+  --cz-accent-bg: rgba(253, 217, 44, 0.12);
+  --cz-accent-bg-hover: rgba(253, 217, 44, 0.22);
+  --cz-accent-border: rgba(253, 217, 44, 0.4);
+  /* Amarelo puro sobre branco fica em ~1.4:1 — ilegível. No claro o texto de
+     acento usa o mesmo tom escurecido que a landing (`--accent-ink`). */
+  --cz-accent-text: #8a6a00;
+  /* Texto SOBRE o amarelo é o azul da marca, como nos botões da landing. */
+  --cz-on-accent: #030d24;
+  --cz-gradient: linear-gradient(135deg, #ffe773 0%, #fdd92c 50%, #f0c000 100%);
+  --cz-accent-glow: 0 14px 34px -14px rgba(253, 217, 44, 0.75);
 
-  /* Semânticas de estado, usadas no painel de saúde e na DLQ */
-  --cz-ok: #15803d;
-  --cz-warn: #b45309;
-  --cz-danger: #b91c1c;
+  /* Semânticas de estado. Longe do amarelo de propósito: um "atenção" cor de
+     acento desapareceria no meio dos botões. */
+  --cz-ok: #0f8b4c;
+  --cz-warn: #a85a00;
+  --cz-danger: #c0392b;
 
   /* Shell do painel — claro */
   --shell-sidebar: #ffffff;
-  --shell-sidebar-border: #eae2d4;
-  --shell-main: #faf8f4;
+  --shell-sidebar-border: rgba(3, 13, 36, 0.1);
+  --shell-main: #f6f7fb;
   --shell-elevated: #ffffff;
-  --shell-elevated-border: #eae2d4;
-  --shell-kpi-label: #776e5e;
-  --shell-subtext: #554d3e;
+  --shell-elevated-border: rgba(3, 13, 36, 0.1);
+  --shell-kpi-label: rgba(3, 13, 36, 0.5);
+  --shell-subtext: rgba(3, 13, 36, 0.66);
 }
 
 .dark select,
@@ -67,38 +79,41 @@
 
 .dark,
 [data-theme="dark"] {
-  --background: #12100c;
-  --foreground: #f5f1e8;
-  --card-bg: #1b1813;
-  --card-border: #2e2920;
-  --input-bg: #221e18;
-  --input-border: #3b3429;
-  --muted: #9c9284;
-  --muted-foreground: #7b7265;
-  --surface-hover: #262118;
+  color-scheme: dark;
 
-  --cz-accent: #f0a500;
-  --cz-accent-hover: #ffc233;
-  --cz-accent-light: #ffd166;
-  --cz-accent-dark: #c98a00;
-  --cz-accent-bg: rgba(240, 165, 0, 0.14);
-  --cz-accent-bg-hover: rgba(240, 165, 0, 0.24);
-  --cz-accent-border: rgba(240, 165, 0, 0.4);
-  /* No escuro o acento puro já passa em contraste, então texto usa ele mesmo. */
-  --cz-accent-text: #f0a500;
-  --cz-on-accent: #1a1203;
+  --background: #030d24;
+  --foreground: #ffffff;
+  --card-bg: #071634;
+  --card-border: rgba(255, 255, 255, 0.09);
+  --input-bg: #0b1c42;
+  --input-border: rgba(255, 255, 255, 0.17);
+  --muted: rgba(255, 255, 255, 0.62);
+  --muted-foreground: rgba(255, 255, 255, 0.42);
+  --surface-hover: #0f2552;
 
-  --cz-ok: #4ade80;
-  --cz-warn: #fbbf24;
-  --cz-danger: #f87171;
+  --cz-accent: #fdd92c;
+  --cz-accent-hover: #ffe773;
+  --cz-accent-light: #ffe773;
+  --cz-accent-dark: #f0c000;
+  --cz-accent-bg: rgba(253, 217, 44, 0.1);
+  --cz-accent-bg-hover: rgba(253, 217, 44, 0.18);
+  --cz-accent-border: rgba(253, 217, 44, 0.4);
+  /* No escuro o amarelo passa de sobra em contraste e é ele mesmo que vira
+     texto — é a cor da marca aparecendo, não uma variação. */
+  --cz-accent-text: #fdd92c;
+  --cz-on-accent: #030d24;
 
-  --shell-sidebar: #16130e;
-  --shell-sidebar-border: #2a251c;
-  --shell-main: #12100c;
-  --shell-elevated: #1b1813;
-  --shell-elevated-border: #2e2920;
-  --shell-kpi-label: #8d8475;
-  --shell-subtext: #a99f8e;
+  --cz-ok: #3ddc84;
+  --cz-warn: #ff9d4d;
+  --cz-danger: #ff6b6b;
+
+  --shell-sidebar: #04112c;
+  --shell-sidebar-border: rgba(255, 255, 255, 0.09);
+  --shell-main: #030d24;
+  --shell-elevated: #071634;
+  --shell-elevated-border: rgba(255, 255, 255, 0.09);
+  --shell-kpi-label: rgba(255, 255, 255, 0.42);
+  --shell-subtext: rgba(255, 255, 255, 0.62);
 }
 
 @theme inline {
@@ -128,6 +143,7 @@
   --color-shell-elevated: var(--shell-elevated);
 
   --font-sans: var(--font-cz-sans);
+  --font-serif: var(--font-cz-serif);
   --font-mono: var(--font-cz-mono);
 }
 
@@ -143,6 +159,44 @@ body {
   color: var(--foreground);
   font-family: var(--font-cz-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * Seleção e foco com a cor da marca — os dois detalhes que mais denunciam um
+ * painel "de template" quando ficam no azul padrão do navegador.
+ */
+::selection {
+  background: var(--cz-yellow);
+  color: var(--cz-navy);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cz-accent);
+  outline-offset: 2px;
+}
+
+/*
+ * Barra de rolagem no tom das superfícies. No escuro, a barra clara padrão
+ * corta a tela ao meio com uma faixa branca.
+ */
+.dark ::-webkit-scrollbar,
+[data-theme='dark'] ::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+.dark ::-webkit-scrollbar-track,
+[data-theme='dark'] ::-webkit-scrollbar-track {
+  background: var(--shell-main);
+}
+.dark ::-webkit-scrollbar-thumb,
+[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: #142a57;
+  border-radius: 999px;
+  border: 3px solid var(--shell-main);
+}
+.dark ::-webkit-scrollbar-thumb:hover,
+[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: #1d3a73;
 }
 
 /* Respeita quem pediu menos animação no sistema. */

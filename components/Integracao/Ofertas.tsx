@@ -93,7 +93,7 @@ export default function Ofertas() {
 
   if (!ofertas) {
     return (
-      <section className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md">
+      <section className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
         <h2 className="text-xl font-semibold">Ofertas</h2>
         <p className="mt-2 text-sm text-muted-foreground">{erro ?? 'Carregando…'}</p>
       </section>
@@ -103,7 +103,7 @@ export default function Ofertas() {
   const semPlano = ofertas.filter((o) => o.produto && !o.plan_code).length;
 
   return (
-    <section className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md">
+    <section className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Ofertas</h2>

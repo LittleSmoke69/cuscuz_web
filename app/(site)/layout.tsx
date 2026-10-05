@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Instrument_Serif } from 'next/font/google';
 import '@/components/Landing/base.css';
 
 /**
@@ -12,15 +11,6 @@ import '@/components/Landing/base.css';
  *
  * Todo o CSS da landing é escopado em `.lp`, então não vaza para o painel.
  */
-
-const geist = Geist({ subsets: ['latin'], variable: '--font-geist', display: 'swap' });
-const instrumentSerif = Instrument_Serif({
-  subsets: ['latin'],
-  weight: '400',
-  style: ['normal', 'italic'],
-  variable: '--font-instrument-serif',
-  display: 'swap',
-});
 
 const TITULO = 'Cuscuz com Marketing — Agência de Marketing Digital';
 const DESCRICAO =
@@ -44,5 +34,7 @@ export const viewport: Viewport = {
 };
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
-  return <div className={`lp ${geist.variable} ${instrumentSerif.variable}`}>{children}</div>;
+  // As variáveis de fonte vêm do layout raiz: o painel usa as mesmas, e
+  // declarar de novo aqui carregaria uma segunda cópia dos mesmos arquivos.
+  return <div className="lp">{children}</div>;
 }

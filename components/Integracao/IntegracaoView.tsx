@@ -78,11 +78,13 @@ function tempoAtras(iso: string | null): string {
 
 /** Verde até 1 h, âmbar até 24 h, vermelho além — e cinza se nunca chegou nada. */
 function corDoStatus(iso: string | null): string {
-  if (!iso) return 'bg-gray-400';
+  if (!iso) return 'bg-muted-foreground';
   const h = (Date.now() - new Date(iso).getTime()) / 3600000;
-  if (h < 1) return 'bg-green-500';
-  if (h < 24) return 'bg-amber-500';
-  return 'bg-red-500';
+  if (h < 1) return 'bg-cz-ok';
+  // `cz-warn` e não âmbar do Tailwind: com o acento amarelo da marca, um âmbar
+  // genérico ao lado dele vira a mesma cor e o alerta deixa de alertar.
+  if (h < 24) return 'bg-cz-warn';
+  return 'bg-cz-danger';
 }
 
 export default function IntegracaoView() {
@@ -178,7 +180,7 @@ export default function IntegracaoView() {
               return (
                 <div
                   key={c.id}
-                  className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md"
+                  className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none"
                 >
                   <h3 className="mb-4 text-xl font-semibold">Webhook {tipo}</h3>
                   <div className="space-y-4">
@@ -271,7 +273,7 @@ export default function IntegracaoView() {
         ].map((c) => (
           <div
             key={c.r}
-            className={`rounded-lg border p-4 shadow-md ${
+            className={`rounded-[14px] border p-4 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none ${
               c.alerta
                 ? 'border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)]'
                 : 'border-[var(--card-border)] bg-[var(--card-bg)]'
@@ -300,7 +302,7 @@ export default function IntegracaoView() {
       <Ofertas />
 
       {/* ─── Eventos recebidos ─── */}
-      <section className="rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-md">
+      <section className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Eventos recebidos</h2>
           <div className="flex gap-2">
