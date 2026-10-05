@@ -437,6 +437,7 @@ function EditorModulo({
 }) {
   const [title, setTitle] = useState(modulo.title);
   const [description, setDescription] = useState(modulo.description ?? '');
+  const [salvo, setSalvo] = useState(false);
 
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -448,17 +449,28 @@ function EditorModulo({
         <label className={shellLabel} htmlFor={`d-${modulo.id}`}>Descrição</label>
         <input id={`d-${modulo.id}`} value={description} onChange={(e) => setDescription(e.target.value)} className={shellInput} />
       </div>
-      <div className="sm:col-span-2 flex items-center gap-3">
+      <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
         <button
           type="button"
           disabled={ocupado}
-          onClick={() => void aoSalvar({ title, description: description || null })}
+          onClick={() =>
+            void aoSalvar({ title, description: description || null }).then(() => {
+              setSalvo(true);
+              window.setTimeout(() => setSalvo(false), 2500);
+            })
+          }
           className={shellSecondaryButton}
         >
           Salvar módulo
         </button>
-        <span className="text-xs text-muted-foreground">
-          /{modulo.slug} — o endereço da aula dentro de cada SaaS
+        {/*
+          Confirmação explícita, porque este botão vive ao lado do formulário
+          de nova aula. Sem ela, quem clicava aqui achando que salvava a AULA
+          não via nada acontecer e concluía que o sistema não gravou nada —
+          quando na verdade gravou o módulo, que é outra coisa.
+        */}
+        <span className={`text-xs ${salvo ? 'text-cz-ok' : 'text-muted-foreground'}`}>
+          {salvo ? 'Módulo salvo — a aula se adiciona no bloco abaixo.' : `/${modulo.slug} — o endereço da aula dentro de cada SaaS`}
         </span>
       </div>
     </div>
@@ -522,9 +534,6 @@ function NovaAula({
           <option value="video_url">vídeo por link</option>
           <option value="text">texto</option>
         </select>
-        <button type="submit" disabled={ocupado} className={shellSecondaryButton}>
-          <Plus size={14} aria-hidden /> Adicionar
-        </button>
       </div>
 
       {kind === 'video_upload' && (
@@ -541,6 +550,7 @@ function NovaAula({
             className="text-xs"
           />
           {arquivo && <span className="ml-2 text-xs text-muted-foreground">{tamanho(arquivo.size)}</span>}
+
         </div>
       )}
 
@@ -567,6 +577,26 @@ function NovaAula({
           <p className="mt-1 text-[10px] text-muted-foreground">enviando… {progresso}%</p>
         </div>
       )}
+
+      {/*
+        O botão fecha o bloco, e não fica no meio dele.
+        
+        Estava na mesma linha do título, ACIMA do campo de vídeo: quem escolhia
+        o arquivo por último procurava o botão de salvar logo adiante, não achava
+        nenhum e clicava em "Salvar módulo" — que salva o módulo e devolve a tela
+        em silêncio, com a aula nunca criada. O rótulo também diz "aula" de
+        propósito: dois botões chamados "salvar" na mesma caixa competem.
+      */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <button type="submit" disabled={ocupado} className={shellPrimaryButton}>
+          <Plus size={14} aria-hidden /> {ocupado ? 'Criando…' : 'Adicionar aula'}
+        </button>
+        {kind === 'video_upload' && (
+          <span className="text-xs text-muted-foreground">
+            {arquivo ? `${arquivo.name} — o envio começa ao adicionar` : 'escolha o MP4 acima'}
+          </span>
+        )}
+      </div>
     </form>
   );
 }
