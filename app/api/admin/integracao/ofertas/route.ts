@@ -4,6 +4,8 @@ import { handleAuthError, requireCapability } from '@/lib/middleware/auth';
 import { supabaseService } from '@/lib/supabase/service';
 import { withAudit } from '@/lib/audit/with-audit';
 import { fail, ok } from '@/lib/http';
+import { reclassificarEventosDaOferta } from '@/lib/ingest/reclassificar-oferta';
+import { invalidarProdutos } from '@/lib/ingest/rotear-evento';
 
 export const runtime = 'nodejs';
 
@@ -91,8 +93,11 @@ export async function GET(req: NextRequest) {
       porProduto.set(p.product_id, lista);
     }
 
+    const { data: gateways } = await supabaseService.from('gateways').select('slug, name').order('slug');
+
     return ok({
       ofertas,
+      gateways: (gateways ?? []) as { slug: string; name: string }[],
       produtos: ((produtos ?? []) as { id: string; slug: string; name: string }[]).map((p) => ({
         slug: p.slug,
         name: p.name,
@@ -110,6 +115,8 @@ const Body = z.object({
   produto: z.string().nullable().optional(),
   /** código do plano NAQUELE produto, ou null para "não vende plano". */
   plan_code: z.string().nullable().optional(),
+  /** Nome para a pessoa reconhecer a oferta na lista. */
+  label: z.string().trim().max(80).nullable().optional(),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -122,19 +129,26 @@ export async function PATCH(req: NextRequest) {
     } catch {
       return fail(400, 'Dados inválidos');
     }
-    if (body.produto === undefined && body.plan_code === undefined) {
+    if (body.produto === undefined && body.plan_code === undefined && body.label === undefined) {
       return fail(400, 'Nada a mudar');
     }
 
     const { data: o } = await supabaseService
       .from('offers')
-      .select('id, external_offer_id, product_id, plan_code')
+      .select('id, gateway_id, external_offer_id, product_id, plan_code')
       .eq('id', body.id)
       .maybeSingle();
     if (!o) return fail(404, 'Oferta não encontrada');
-    const oferta = o as { id: string; external_offer_id: string | null; product_id: string | null; plan_code: string | null };
+    const oferta = o as {
+      id: string;
+      gateway_id: string;
+      external_offer_id: string | null;
+      product_id: string | null;
+      plan_code: string | null;
+    };
 
     const mudanca: Record<string, unknown> = {};
+    if (body.label !== undefined) mudanca.label = body.label?.trim() || null;
 
     let productId = oferta.product_id;
     if (body.produto !== undefined) {
@@ -192,7 +206,118 @@ export async function PATCH(req: NextRequest) {
       },
     );
 
-    return ok({ id: oferta.id, ...mudanca });
+    // Produto novo na oferta: o que já chegou dela também ganha dono. Trocar só
+    // o plano ou o nome não muda roteamento, então não revisa nada.
+    let reclassificacao = { atribuidos: 0, processados: 0 };
+    if (body.produto && productId && productId !== oferta.product_id) {
+      invalidarProdutos();
+      reclassificacao = await reclassificarEventosDaOferta({
+        gatewayId: oferta.gateway_id,
+        externalOfferId: oferta.external_offer_id,
+        productId,
+      });
+    }
+
+    return ok({ id: oferta.id, ...mudanca, eventos_atribuidos: reclassificacao.atribuidos });
+  } catch (err) {
+    return handleAuthError(err);
+  }
+}
+
+const Nova = z.object({
+  /** slug do gateway (cakto, kiwify…). */
+  gateway: z.string().min(1),
+  /** O código da oferta como o gateway o manda (ex.: o id curto da Cakto). */
+  external_offer_id: z.string().trim().min(1, 'Informe o código da oferta').max(120),
+  label: z.string().trim().max(80).optional(),
+  produto: z.string().min(1).optional(),
+  plan_code: z.string().trim().min(1).optional(),
+});
+
+/**
+ * POST /api/admin/integracao/ofertas
+ *
+ * Cadastra uma oferta ANTES da primeira venda. Até aqui a oferta só existia
+ * depois de o primeiro evento chegar "sem dono" e alguém atribuí-lo — então
+ * liberar um produto novo exigia esperar uma compra de verdade (ou de teste)
+ * para ter o que mapear. Aqui o código da oferta é digitado, o produto
+ * escolhido, e a primeira venda já entra roteada.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const ctx = await requireCapability(req, 'ops.write');
+
+    let body: z.infer<typeof Nova>;
+    try {
+      body = Nova.parse(await req.json());
+    } catch (e) {
+      return fail(400, e instanceof z.ZodError ? (e.issues[0]?.message ?? 'Dados inválidos') : 'Dados inválidos');
+    }
+
+    const { data: g } = await supabaseService.from('gateways').select('id').eq('slug', body.gateway).maybeSingle();
+    if (!g) return fail(404, 'Gateway não encontrado');
+    const gatewayId = (g as { id: string }).id;
+
+    const { data: dup } = await supabaseService
+      .from('offers')
+      .select('id')
+      .eq('gateway_id', gatewayId)
+      .eq('external_offer_id', body.external_offer_id)
+      .maybeSingle();
+    if (dup) return fail(409, 'Essa oferta já existe — edite-a na lista.');
+
+    let productId: string | null = null;
+    if (body.produto) {
+      const { data: p } = await supabaseService.from('products').select('id').eq('slug', body.produto).maybeSingle();
+      if (!p) return fail(404, 'Produto não encontrado');
+      productId = (p as { id: string }).id;
+
+      if (body.plan_code) {
+        const { data: plano } = await supabaseService
+          .from('plans').select('code').eq('product_id', productId).eq('code', body.plan_code).maybeSingle();
+        if (!plano) {
+          return fail(409, `O produto não declara o plano "${body.plan_code}". Rode "Verificar" na tela de Produtos.`);
+        }
+      }
+    } else if (body.plan_code) {
+      return fail(409, 'Escolha o produto antes do plano');
+    }
+
+    const criada = await withAudit(
+      ctx,
+      { action: 'oferta.criar', targetKind: 'offer', targetId: `${body.gateway}:${body.external_offer_id}` },
+      async () => {
+        const { data, error } = await supabaseService
+          .from('offers')
+          .insert({
+            gateway_id: gatewayId,
+            external_offer_id: body.external_offer_id,
+            label: body.label || null,
+            product_id: productId,
+            plan_code: body.plan_code ?? null,
+            origem: 'manual',
+          })
+          .select('id')
+          .single();
+        if (error || !data) throw new Error(error?.message ?? 'Falha ao criar a oferta');
+        return { id: (data as { id: string }).id, produto: body.produto ?? null, plan_code: body.plan_code ?? null };
+      },
+    );
+
+    // Vendas que já chegaram desta oferta (sem dono) passam a ter produto.
+    let atribuidos = 0;
+    if (productId) {
+      invalidarProdutos();
+      atribuidos = (
+        await reclassificarEventosDaOferta({
+          gatewayId,
+          externalOfferId: body.external_offer_id,
+          productId,
+        })
+      ).atribuidos;
+    }
+
+    return ok({ ...criada, eventos_atribuidos: atribuidos }, { status: 201 });
   } catch (err) {
     return handleAuthError(err);
   }

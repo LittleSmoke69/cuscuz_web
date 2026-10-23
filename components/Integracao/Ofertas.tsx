@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { shellInput } from '@/lib/shellStyles';
+import NovaOferta from '@/components/Integracao/NovaOferta';
 
 /**
  * O que cada oferta do gateway VENDE.
@@ -48,6 +49,8 @@ const quando = (iso: string | null) =>
 export default function Ofertas() {
   const [ofertas, setOfertas] = useState<Oferta[] | null>(null);
   const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [gateways, setGateways] = useState<{ slug: string; name: string }[]>([]);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
 
@@ -55,7 +58,7 @@ export default function Ofertas() {
     const res = await fetch('/api/admin/integracao/ofertas');
     const json = (await res.json()) as {
       ok: boolean;
-      data?: { ofertas: Oferta[]; produtos: Produto[] };
+      data?: { ofertas: Oferta[]; produtos: Produto[]; gateways: { slug: string; name: string }[] };
       error?: string;
     };
     if (!json.ok || !json.data) {
@@ -64,6 +67,7 @@ export default function Ofertas() {
     }
     setOfertas(json.data.ofertas);
     setProdutos(json.data.produtos);
+    setGateways(json.data.gateways);
     setErro(null);
   }, []);
 
@@ -71,7 +75,7 @@ export default function Ofertas() {
     void carregar();
   }, [carregar]);
 
-  async function salvar(id: string, campo: 'produto' | 'plan_code', valor: string) {
+  async function salvar(id: string, campo: 'produto' | 'plan_code' | 'label', valor: string) {
     setSalvando(id);
     setErro(null);
     try {
@@ -80,8 +84,11 @@ export default function Ofertas() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, [campo]: valor || null }),
       });
-      const json = (await res.json()) as { ok: boolean; error?: string };
+      const json = (await res.json()) as { ok: boolean; error?: string; data?: { eventos_atribuidos?: number } };
       if (!json.ok) throw new Error(json.error || 'Falha ao salvar');
+      if (campo === 'produto' && json.data?.eventos_atribuidos) {
+        setAviso(`${json.data.eventos_atribuidos} venda(s) dessa oferta que estavam sem dono foram atribuídas`);
+      }
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Falha ao salvar');
@@ -111,15 +118,23 @@ export default function Ofertas() {
             O que cada oferta vende. Sem plano, a compra cria a conta e não libera a cota.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void carregar()}
-          className="flex items-center gap-2 rounded-lg border border-[var(--card-border)] px-3 py-2 text-sm transition hover:bg-surface-hover"
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden /> Atualizar
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <NovaOferta
+            gateways={gateways}
+            produtos={produtos}
+            onCriada={(m) => { setAviso(m); void carregar(); }}
+          />
+          <button
+            type="button"
+            onClick={() => void carregar()}
+            className="flex items-center gap-2 rounded-lg border border-[var(--card-border)] px-3 py-2 text-sm transition hover:bg-surface-hover"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden /> Atualizar
+          </button>
+        </div>
       </div>
 
+      {aviso && <p className="mb-3 rounded-lg border border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)] p-3 text-sm">{aviso}</p>}
       {erro && <p className="mb-3 text-sm text-cz-danger">{erro}</p>}
 
       {semPlano > 0 && (
@@ -152,7 +167,16 @@ export default function Ofertas() {
                   <tr key={o.id} className={salvando === o.id ? 'opacity-60' : undefined}>
                     <td className="px-3 py-3">
                       <code className="text-xs">{o.external_offer_id ?? '—'}</code>
-                      {o.label && <p className="text-xs text-muted-foreground">{o.label}</p>}
+                      <input
+                        key={`${o.id}:${o.label ?? ''}`}
+                        defaultValue={o.label ?? ''}
+                        placeholder="dar um nome"
+                        aria-label={`Nome da oferta ${o.external_offer_id ?? o.id}`}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() !== (o.label ?? '')) void salvar(o.id, 'label', e.target.value.trim());
+                        }}
+                        className="mt-1 block w-full bg-transparent text-xs text-muted-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                      />
                     </td>
                     <td className="px-3 py-3 text-xs text-muted-foreground">{o.gateway_nome}</td>
                     <td className="px-3 py-3">
