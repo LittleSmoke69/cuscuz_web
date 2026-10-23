@@ -9,7 +9,7 @@ export default function ProdutosPage() {
       <header className="mb-8">
         <h1 className={shellPageTitle}>Produtos</h1>
         <p className={shellPageSubtitle}>
-          <span>Endereços de webhook e estado da integração</span>
+          <span>Cadastro, estado da integração e entrega de eventos</span>
         </p>
       </header>
 

@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Pencil, RefreshCw, XCircle } from 'lucide-react';
 import { shellPanel, shellSecondaryButton } from '@/lib/shellStyles';
+import NovoProduto from '@/components/Produtos/NovoProduto';
+import EditarProduto from '@/components/Produtos/EditarProduto';
 
 /**
  * Lista dos produtos geridos, com o ESTADO DA INTEGRAÇÃO.
@@ -36,8 +38,15 @@ interface Produto {
   delivery_mode: string;
   contract_version: number;
   is_active: boolean;
+  brand_primary_color: string | null;
+  gateways: string[];
   capacidades: string[];
   integracao: Integracao;
+}
+
+interface Gateway {
+  slug: string;
+  name: string;
 }
 
 const CAPACIDADE: Record<string, string> = {
@@ -83,12 +92,20 @@ export default function ProdutosView() {
   const [erro, setErro] = useState<string | null>(null);
   const [verificando, setVerificando] = useState<string | null>(null);
   const [mudandoEntrega, setMudandoEntrega] = useState<string | null>(null);
+  const [gateways, setGateways] = useState<Gateway[]>([]);
+  const [editando, setEditando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const res = await fetch('/api/admin/products');
-    const json = (await res.json()) as { ok: boolean; data?: { produtos: Produto[] }; error?: string };
+    const json = (await res.json()) as {
+      ok: boolean;
+      data?: { produtos: Produto[]; gateways_disponiveis: Gateway[] };
+      error?: string;
+    };
     if (!json.ok || !json.data) { setErro(json.error || 'Não foi possível carregar'); return; }
     setProdutos(json.data.produtos);
+    setGateways(json.data.gateways_disponiveis);
     setErro(null);
   }, []);
 
@@ -134,6 +151,9 @@ export default function ProdutosView() {
   return (
     <div className="space-y-4">
       {erro && <p className="text-sm text-cz-danger">{erro}</p>}
+      {aviso && <p className="rounded-lg border border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)] p-3 text-sm">{aviso}</p>}
+
+      <NovoProduto gateways={gateways} onCriado={(m) => { setAviso(m); void carregar(); }} />
 
       {produtos.map((p) => {
         const i = p.integracao;
@@ -148,6 +168,11 @@ export default function ProdutosView() {
                     <XCircle size={17} className="shrink-0 text-muted-foreground" aria-hidden />
                   )}
                   <h2 className="text-base font-semibold">{p.name}</h2>
+                  {!p.is_active && (
+                    <span className="rounded-full bg-surface-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      inativo
+                    </span>
+                  )}
                   <span
                     className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
                       i.ativa
@@ -166,11 +191,26 @@ export default function ProdutosView() {
                 </a>
               </div>
 
-              <button type="button" onClick={() => verificar(p.slug)} disabled={verificando === p.slug}
-                className={shellSecondaryButton}>
-                <RefreshCw size={14} aria-hidden /> {verificando === p.slug ? 'Verificando…' : 'Verificar'}
-              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setEditando(editando === p.slug ? null : p.slug)}
+                  className={shellSecondaryButton}>
+                  <Pencil size={14} aria-hidden /> Editar
+                </button>
+                <button type="button" onClick={() => verificar(p.slug)} disabled={verificando === p.slug}
+                  className={shellSecondaryButton}>
+                  <RefreshCw size={14} aria-hidden /> {verificando === p.slug ? 'Verificando…' : 'Verificar'}
+                </button>
+              </div>
             </div>
+
+            {editando === p.slug && (
+              <EditarProduto
+                produto={p}
+                gateways={gateways}
+                onFechar={() => setEditando(null)}
+                onSalvo={(m) => { setAviso(m); setEditando(null); void carregar(); }}
+              />
+            )}
 
             {/* Os três fatos que sustentam o "ativa" */}
             <dl className="mt-4 grid gap-3 sm:grid-cols-3">
