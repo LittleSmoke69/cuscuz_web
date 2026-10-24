@@ -5,11 +5,11 @@ export const metadata = { title: 'E-mails' };
 
 export default function EmailsPage() {
   return (
-    <div className="mx-auto max-w-5xl px-6 py-10">
-      <header className="mb-8">
+    <div className="w-full px-4 py-5 lg:px-6">
+      <header className="mb-4">
         <h1 className={shellPageTitle}>E-mails</h1>
         <p className={shellPageSubtitle}>
-          <span>Templates, campanhas por evento e importação</span>
+          <span>Campanhas, templates e automações</span>
         </p>
       </header>
 

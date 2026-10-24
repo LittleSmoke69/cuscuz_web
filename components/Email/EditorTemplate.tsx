@@ -1,19 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Eye, Save, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Save } from 'lucide-react';
 import { shellInput, shellLabel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
+import PreviaEmail from '@/components/Email/PreviaEmail';
 
 /**
- * Editor de um template, por produto.
+ * Editor de um template, por produto, com a prévia ao lado.
  *
  * Cada SaaS tem o conjunto completo e independente, então editar aqui mexe só
  * no texto DAQUELE produto — o dos outros não é tocado.
  *
  * A prévia vem do SERVIDOR, renderizada pelo mesmo caminho do envio real
- * (layout da marca + substituição de variáveis). Reimplementar a renderização
- * no navegador daria uma prévia que concorda consigo mesma e discorda do que
- * o cliente recebe.
+ * (layout da marca + substituição de variáveis), e acompanha o que está sendo
+ * digitado: não é preciso salvar para ver. Reimplementar a renderização no
+ * navegador daria uma prévia que concorda consigo mesma e discorda do que o
+ * cliente recebe.
  */
 
 interface Template {
@@ -32,7 +34,6 @@ interface Detalhe {
   template: Template;
   marca: { name: string; from_name: string; from_email: string };
   variaveis_exemplo: Record<string, string>;
-  previa: { subject: string; html: string } | null;
 }
 
 export default function EditorTemplate({
@@ -53,8 +54,7 @@ export default function EditorTemplate({
   const [ativo, setAtivo] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
-  const [vendoPrevia, setVendoPrevia] = useState(false);
-  const [previaHtml, setPreviaHtml] = useState<string | null>(null);
+  const corpoRef = useRef<HTMLTextAreaElement>(null);
 
   const carregar = useCallback(async () => {
     const res = await fetch(`/api/admin/email/templates/${chave}?produto=${produto}`);
@@ -65,10 +65,9 @@ export default function EditorTemplate({
     setCorpo(json.data.template.bodyHtml);
     setLayout(json.data.template.useBrandLayout);
     setAtivo(json.data.template.enabled);
-    setPreviaHtml(json.data.previa?.html ?? null);
   }, [chave, produto]);
 
-  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => { setD(null); void carregar(); }, [carregar]);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -98,76 +97,69 @@ export default function EditorTemplate({
     }
   }
 
+  /** Insere na posição do cursor, e não no fim do texto. */
   function inserirVariavel(v: string) {
-    setCorpo((c) => `${c}${v}`);
+    const el = corpoRef.current;
+    if (!el) { setCorpo((c) => `${c}${v}`); return; }
+    const ini = el.selectionStart ?? corpo.length;
+    const fim = el.selectionEnd ?? corpo.length;
+    setCorpo(`${corpo.slice(0, ini)}${v}${corpo.slice(fim)}`);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(ini + v.length, ini + v.length);
+    });
   }
 
   if (!d) {
-    return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-        <p className="text-sm text-white">{erro ?? 'Carregando…'}</p>
-      </div>
-    );
+    return <p className="text-sm text-muted-foreground">{erro ?? 'Carregando…'}</p>;
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm">
-      <div className="my-8 w-full max-w-4xl rounded-lg border border-[var(--card-border)] bg-[var(--card-bg)] shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--card-border)] px-6 py-4">
-          <div>
-            <h2 className="text-lg font-semibold">{d.template.name}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              <code>{chave}</code> · {d.marca.name} · remetente {d.marca.from_email}
+    <form onSubmit={salvar} className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <button type="button" onClick={onFechar} className="mb-1 inline-flex items-center gap-1 text-xs text-muted hover:text-foreground">
+            <ArrowLeft size={13} aria-hidden /> Voltar à lista
+          </button>
+          <h2 className="truncate text-lg font-semibold">{d.template.name}</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            <code>{chave}</code> · {d.marca.name} · remetente {d.marca.from_email}
+          </p>
+          {d.template.origem !== 'produto' && (
+            <p className="mt-1 text-xs text-cz-warn">
+              Ainda não personalizado neste produto — salvar cria a versão dele, sem tocar nos outros.
             </p>
-            {d.template.origem !== 'produto' && (
-              <p className="mt-1 text-xs text-cz-warn">
-                Ainda não personalizado neste produto — salvar cria a versão dele, sem tocar nos outros.
-              </p>
-            )}
-          </div>
-          <button type="button" onClick={onFechar} aria-label="Fechar"><X className="h-5 w-5" /></button>
+          )}
         </div>
+        <button type="submit" disabled={salvando} className={shellPrimaryButton}>
+          <Save size={14} aria-hidden /> {salvando ? 'Salvando…' : 'Salvar'}
+        </button>
+      </div>
 
-        <form onSubmit={salvar} className="space-y-4 px-6 py-5">
+      {erro && <p className="text-sm text-cz-danger">{erro}</p>}
+
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-2">
+        <div className="flex min-h-0 flex-col gap-3">
           <div>
             <label htmlFor="assunto" className={shellLabel}>Assunto</label>
-            <input id="assunto" required value={assunto} onChange={(e) => setAssunto(e.target.value)}
-              className={shellInput} />
+            <input id="assunto" required value={assunto} onChange={(e) => setAssunto(e.target.value)} className={shellInput} />
           </div>
 
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="corpo" className={shellLabel}>Corpo (HTML)</label>
-              <button type="button" onClick={() => setVendoPrevia((v) => !v)} className={shellSecondaryButton}>
-                <Eye size={14} aria-hidden /> {vendoPrevia ? 'Editar' : 'Prévia'}
-              </button>
-            </div>
-
-            {vendoPrevia ? (
-              <div className="rounded-lg border border-[var(--card-border)] bg-white p-2">
-                {/* A prévia é do SERVIDOR, com o mesmo layout e as mesmas
-                    variáveis do envio real. Ela só reflete o que está SALVO —
-                    por isso o aviso abaixo. */}
-                <iframe
-                  title="Prévia do e-mail"
-                  srcDoc={previaHtml ?? '<p>Sem prévia</p>'}
-                  sandbox=""
-                  className="h-[420px] w-full rounded border-0"
-                />
-                <p className="px-2 py-2 text-xs text-muted-foreground">
-                  Mostra o que está salvo. Para ver suas mudanças, salve primeiro.
-                </p>
-              </div>
-            ) : (
-              <textarea id="corpo" required rows={16} value={corpo}
-                onChange={(e) => setCorpo(e.target.value)}
-                className={`${shellInput} font-mono text-xs`} />
-            )}
+          <div className="flex min-h-[260px] flex-1 flex-col">
+            <label htmlFor="corpo" className={shellLabel}>Corpo (HTML)</label>
+            <textarea
+              id="corpo"
+              ref={corpoRef}
+              required
+              value={corpo}
+              onChange={(e) => setCorpo(e.target.value)}
+              className={`${shellInput} min-h-[240px] flex-1 resize-none font-mono text-xs`}
+            />
           </div>
 
           {d.template.variables.length > 0 && (
             <div>
-              <p className={shellLabel}>Variáveis (clique para inserir)</p>
+              <p className={shellLabel}>Variáveis (clique para inserir no cursor)</p>
               <div className="flex flex-wrap gap-1.5">
                 {d.template.variables.map((v) => (
                   <button key={v} type="button" onClick={() => inserirVariavel(v)}
@@ -185,9 +177,7 @@ export default function EditorTemplate({
               <input type="checkbox" checked={layout} onChange={(e) => setLayout(e.target.checked)} className="mt-1" />
               <span>
                 Usar o layout da marca
-                <span className="block text-xs text-muted-foreground">
-                  Cabeçalho com logo e rodapé de {d.marca.name}.
-                </span>
+                <span className="block text-xs text-muted-foreground">Cabeçalho com logo e rodapé de {d.marca.name}.</span>
               </span>
             </label>
 
@@ -205,20 +195,24 @@ export default function EditorTemplate({
             </label>
           </div>
 
-          {erro && <p className="text-sm text-cz-danger">{erro}</p>}
-
-          <div className="flex gap-2 border-t border-[var(--card-border)] pt-4">
-            <button type="submit" disabled={salvando} className={shellPrimaryButton}>
-              <Save size={14} aria-hidden /> {salvando ? 'Salvando…' : 'Salvar'}
-            </button>
-            <button type="button" onClick={onFechar} className={shellSecondaryButton}>Fechar</button>
-          </div>
           <p className="text-xs text-muted-foreground">
-            A versão anterior é guardada antes de sobrescrever — texto de e-mail só se percebe
-            errado depois que o cliente recebeu.
+            A versão anterior é guardada antes de sobrescrever — texto de e-mail só se percebe errado
+            depois que o cliente recebeu.
           </p>
-        </form>
+        </div>
+
+        <PreviaEmail
+          produto={produto}
+          subject={assunto}
+          bodyHtml={corpo}
+          useBrandLayout={layout}
+          className="min-h-[420px]"
+        />
       </div>
-    </div>
+
+      <div className="flex gap-2 xl:hidden">
+        <button type="button" onClick={onFechar} className={shellSecondaryButton}>Fechar</button>
+      </div>
+    </form>
   );
 }

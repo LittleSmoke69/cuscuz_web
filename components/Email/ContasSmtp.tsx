@@ -28,6 +28,19 @@ interface Conta {
 
 interface Produto { slug: string; name: string }
 
+/**
+ * Caixas do ZapTurboMax já conhecidas, para cadastrar sem redigitar host,
+ * remetente e produto — só falta a senha, que não pode vir de lugar nenhum.
+ * Cada uma é uma caixa real (autentica nela mesma), então remetente = caixa.
+ */
+const PRODUTO_CAIXAS = 'zapturbomax';
+const CAIXAS_SUGERIDAS: { caixa: string; nome: string }[] = [
+  { caixa: 'contato@zapturbomaxweb.com.br', nome: 'Contato ZapTurboMax' },
+  { caixa: 'financeiro@zapturbomaxweb.com.br', nome: 'Financeiro ZapTurboMax' },
+  { caixa: 'suporte@zapturbomaxweb.com.br', nome: 'Suporte ZapTurboMax' },
+  { caixa: 'carlos@zapturbomaxweb.com.br', nome: 'Carlos ZapTurboMax' },
+];
+
 export default function ContasSmtp() {
   const [contas, setContas] = useState<Conta[] | null>(null);
   const [produtos, setProdutos] = useState<Produto[]>([]);
@@ -37,6 +50,8 @@ export default function ContasSmtp() {
   const [ocupado, setOcupado] = useState(false);
   const [senhaDe, setSenhaDe] = useState<Conta | null>(null);
   const [novaSenha, setNovaSenha] = useState('');
+  const [senhasRapidas, setSenhasRapidas] = useState<Record<string, string>>({});
+  const [cadastrando, setCadastrando] = useState<string | null>(null);
 
   const [nova, setNova] = useState({
     produto: '', name: '', host: 'smtp.hostinger.com', port: 465,
@@ -79,6 +94,40 @@ export default function ContasSmtp() {
       setErro(e2 instanceof Error ? e2.message : 'Falha ao cadastrar');
     } finally {
       setOcupado(false);
+    }
+  }
+
+  async function cadastrarCaixa(c: { caixa: string; nome: string }) {
+    const senha = senhasRapidas[c.caixa];
+    if (!senha) return;
+    setCadastrando(c.caixa); setErro(null); setAviso(null);
+    try {
+      const res = await fetch('/api/admin/email/contas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          produto: PRODUTO_CAIXAS,
+          name: c.nome,
+          host: 'smtp.hostinger.com',
+          port: 465,
+          auth_username: c.caixa,
+          senha,
+          from_name: 'ZapTurboMax',
+          from_email: c.caixa,
+          daily_limit: 1000,
+          warmup_limit: 50,
+          purpose: 'any',
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!json.ok) throw new Error(json.error || 'Falha ao cadastrar');
+      setSenhasRapidas((s) => ({ ...s, [c.caixa]: '' }));
+      setAviso(`${c.caixa} cadastrada, conexão verificada e entrando no rodízio de envio (aquecimento de 50/dia).`);
+      await carregar();
+    } catch (e) {
+      setErro(`${c.caixa}: ${e instanceof Error ? e.message : 'Falha ao cadastrar'}`);
+    } finally {
+      setCadastrando(null);
     }
   }
 
@@ -129,6 +178,47 @@ export default function ContasSmtp() {
           <Plus size={14} aria-hidden /> Nova conta
         </button>
       </div>
+
+      {(() => {
+        const existentes = new Set(contas.map((c) => c.caixa.toLowerCase()));
+        const faltam = CAIXAS_SUGERIDAS.filter((c) => !existentes.has(c.caixa));
+        if (faltam.length === 0) return null;
+        return (
+          <section className={`${shellPanel} space-y-3`}>
+            <div>
+              <h2 className="text-sm font-semibold">Caixas do ZapTurboMax para disparar</h2>
+              <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+                Digite a senha de cada caixa. A conexão é testada antes de gravar e a senha fica cifrada.
+                Depois de cadastradas, elas entram no rodízio de envio do produto, cada uma com sua cota diária.
+              </p>
+            </div>
+            {faltam.map((c) => (
+              <form
+                key={c.caixa}
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(e) => { e.preventDefault(); void cadastrarCaixa(c); }}
+              >
+                <div className="min-w-[240px] flex-1">
+                  <label htmlFor={`q-${c.caixa}`} className={shellLabel}>{c.caixa}</label>
+                  <input
+                    id={`q-${c.caixa}`}
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={senhasRapidas[c.caixa] ?? ''}
+                    onChange={(e) => setSenhasRapidas((s) => ({ ...s, [c.caixa]: e.target.value }))}
+                    placeholder="Senha da caixa"
+                    className={shellInput}
+                  />
+                </div>
+                <button type="submit" disabled={cadastrando !== null || !senhasRapidas[c.caixa]} className={shellPrimaryButton}>
+                  {cadastrando === c.caixa ? 'Verificando conexão…' : 'Testar e cadastrar'}
+                </button>
+              </form>
+            ))}
+          </section>
+        );
+      })()}
 
       {criando && (
         <form onSubmit={cadastrar} className={`${shellPanel} space-y-4`}>
