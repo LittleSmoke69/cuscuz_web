@@ -42,6 +42,7 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0025` | carrinho abandonado do B2B Extractor Web |
 | `0026` | carrinho abandonado do ZapFlows |
 | `0027` | endereço do ZapFlows na marca de e-mail (`zapflows.online`) |
+| `0028` | suporte e resposta do ZapFlows em `@zapflows.online` |
 
 ### Depois da `0015`
 
