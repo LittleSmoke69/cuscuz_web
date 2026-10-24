@@ -73,7 +73,7 @@ export function rotuloDoEvento(valor: string): string {
 
 /** Variáveis disponíveis no assunto e no corpo das campanhas. */
 export const VARIAVEIS = [
-  { nome: '{{Motivo}}', descricao: 'O que o cliente escreveu ao pedir reembolso. Só existe em "Reembolso solicitado".' },
+  { nome: 'Motivo', descricao: 'O que o cliente escreveu ao pedir reembolso. Só existe em "Reembolso solicitado".' },
   { nome: 'Nome', descricao: 'Nome completo do cliente' },
   { nome: 'PrimeiroNome', descricao: 'Primeiro nome do cliente' },
   { nome: 'Email', descricao: 'E-mail do cliente' },
