@@ -8,6 +8,7 @@ import {
   candidatosDeContas,
   candidatosDeEventos,
   candidatosDeTexto,
+  candidatosDoProduto,
   previaDe,
   type Candidato,
 } from '@/lib/email/audiencias';
@@ -32,6 +33,16 @@ const Membro = z.object({
 
 const Corpo = z.discriminatedUnion('origem', [
   z.object({
+    origem: z.literal('produto'),
+    nome: z.string().trim().min(1, 'Dê um nome à audiência').max(160),
+    produto: z.string().min(1),
+    tipos: z.array(z.string()).default([]),
+    contas: z.enum(['nenhuma', 'todas', 'ativas', 'inativas']).default('ativas'),
+    desde: Data,
+    ate: Data,
+    previa: z.boolean().default(false),
+  }),
+  z.object({
     origem: z.literal('eventos'),
     nome: z.string().trim().min(1, 'Dê um nome à audiência').max(160),
     produto: z.string().min(1),
@@ -45,6 +56,8 @@ const Corpo = z.discriminatedUnion('origem', [
     nome: z.string().trim().min(1, 'Dê um nome à audiência').max(160),
     produto: z.string().min(1),
     situacao: z.enum(['todas', 'ativas', 'inativas']).default('ativas'),
+    desde: Data,
+    ate: Data,
     previa: z.boolean().default(false),
   }),
   z.object({
@@ -135,14 +148,18 @@ export async function POST(req: NextRequest) {
     let invalidos: string[] = [];
 
     try {
-      if (body.origem === 'eventos') {
+      if (body.origem === 'produto') {
+        const r = await candidatosDoProduto({ produto: body.produto, tipos: body.tipos, contas: body.contas, desde: body.desde, ate: body.ate });
+        produtoId = r.produto.id; produtoSlug = r.produto.slug; lista = r.lista;
+        filtros = { tipos: body.tipos, contas: body.contas, desde: body.desde ?? null, ate: body.ate ?? null };
+      } else if (body.origem === 'eventos') {
         const r = await candidatosDeEventos({ produto: body.produto, tipos: body.tipos, desde: body.desde, ate: body.ate });
         produtoId = r.produto.id; produtoSlug = r.produto.slug; lista = r.lista;
         filtros = { tipos: body.tipos, desde: body.desde ?? null, ate: body.ate ?? null };
       } else if (body.origem === 'contas') {
-        const r = await candidatosDeContas({ produto: body.produto, situacao: body.situacao });
+        const r = await candidatosDeContas({ produto: body.produto, situacao: body.situacao, desde: body.desde, ate: body.ate });
         produtoId = r.produto.id; produtoSlug = r.produto.slug; lista = r.lista;
-        filtros = { situacao: body.situacao };
+        filtros = { situacao: body.situacao, desde: body.desde ?? null, ate: body.ate ?? null };
       } else if (body.origem === 'manual') {
         const r = candidatosDeTexto(body.texto);
         lista = r.lista; invalidos = r.invalidos;

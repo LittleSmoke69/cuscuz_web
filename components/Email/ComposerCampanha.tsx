@@ -1,18 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Save, Send, Upload } from 'lucide-react';
+import { RefreshCw, Save, Send } from 'lucide-react';
 import { shellInput, shellLabel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
 import { EVENTOS } from '@/lib/email/eventos';
-import {
-  csvParaObjetos,
-  ehExportacaoKiwify,
-  filtrarVendas,
-  unicosPorEmail,
-  vendasDaKiwify,
-  type VendaKiwify,
-} from '@/lib/email/csv';
 import PreviaEmail from '@/components/Email/PreviaEmail';
+import ImportarKiwify, { type SelecaoKiwify } from '@/components/Email/ImportarKiwify';
+import { api, diasAtras, post, ROTULO_ORIGEM, type Audiencia, type Produto } from '@/components/Email/audiencias-comum';
 
 /**
  * Nova campanha em UMA tela: público, mensagem e prévia lado a lado.
@@ -28,18 +22,23 @@ import PreviaEmail from '@/components/Email/PreviaEmail';
  *   • "Enviar teste" manda UM e-mail do texto da tela, sem criar rascunho.
  */
 
-type Origem = 'eventos' | 'contas' | 'kiwify_csv' | 'manual' | 'salva';
+type Origem = 'produto' | 'kiwify_csv' | 'manual' | 'salva';
+type Contas = 'ativas' | 'todas' | 'inativas' | 'nenhuma';
 
-interface Produto { slug: string; name: string }
-
-interface Audiencia {
-  id: string;
-  name: string;
-  source: string;
-  created_at: string;
-  membros: number;
-  products: Produto | null;
+interface Resumo {
+  contas: { todas: number; ativas: number; inativas: number };
+  eventos: { valor: string; total: number }[];
 }
+
+const PERIODOS = [
+  { id: 'tudo', rotulo: 'Qualquer data', dias: null },
+  { id: '7', rotulo: '7 dias', dias: 7 },
+  { id: '30', rotulo: '30 dias', dias: 30 },
+  { id: '90', rotulo: '90 dias', dias: 90 },
+] as const;
+
+const chip = (ativo: boolean) =>
+  `rounded-full border px-2.5 py-1 text-xs transition ${ativo ? 'border-cz-accent bg-[var(--cz-accent-bg)] font-medium' : 'border-[var(--card-border)] hover:bg-surface-hover'}`;
 
 interface Disparo {
   id: string;
@@ -65,19 +64,11 @@ interface PreviaPublico {
 interface TemplateOpcao { key: string; name: string; subject: string; variables: string[]; enabled: boolean }
 
 const ORIGENS: { id: Origem; rotulo: string; ajuda: string }[] = [
-  { id: 'salva', rotulo: 'Lista salva', ajuda: 'Reaproveitar uma audiência que já existe.' },
-  { id: 'eventos', rotulo: 'Eventos', ajuda: 'Quem gerou compra, Pix, recusa… num período.' },
-  { id: 'contas', rotulo: 'Contas do produto', ajuda: 'Contas espelhadas do produto.' },
+  { id: 'produto', rotulo: 'Clientes do produto', ajuda: 'Eventos e/ou contas, com período.' },
+  { id: 'salva', rotulo: 'Lista salva', ajuda: 'Reaproveitar uma lista que já existe.' },
   { id: 'kiwify_csv', rotulo: 'CSV da Kiwify', ajuda: 'Exportação de vendas, com filtros.' },
   { id: 'manual', rotulo: 'Colar e-mails', ajuda: 'Uma lista solta.' },
 ];
-
-const ROTULO_ORIGEM: Record<string, string> = {
-  eventos: 'Eventos do sistema',
-  contas: 'Contas do produto',
-  kiwify_csv: 'Importada da Kiwify',
-  manual: 'E-mails colados',
-};
 
 const STATUS_DISPARO = {
   draft: { rotulo: 'rascunho', classe: 'bg-slate-500/15 text-slate-600 dark:text-slate-400' },
@@ -85,31 +76,9 @@ const STATUS_DISPARO = {
   cancelled: { rotulo: 'cancelado', classe: 'bg-slate-500/15 text-slate-600 dark:text-slate-400' },
 } as const;
 
-const ROTULO_STATUS_KIWIFY: Record<string, string> = {
-  paid: 'Pago',
-  refused: 'Recusado',
-  waiting_payment: 'Aguardando pagamento',
-  refunded: 'Reembolsado',
-  chargedback: 'Chargeback',
-};
-
 const TAMANHO_BLOCO = 500;
 const CORPO_INICIAL = '<p>Olá, {{PrimeiroNome}}!</p>\n<p></p>';
 const PRECISAM_DE_VALOR_PROPRIO = /senha|c[óo]digo/i;
-
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const json = (await res.json()) as { ok: boolean; data?: T; error?: string };
-  if (!json.ok || json.data === undefined) throw new Error(json.error || 'Falha na requisição');
-  return json.data;
-}
-
-const post = (url: string, corpo: unknown) =>
-  api<Record<string, unknown>>(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(corpo),
-  });
 
 const coluna = 'flex min-h-0 flex-col rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)]';
 const colunaTitulo = 'flex items-center gap-2 border-b border-[var(--card-border)] px-4 py-3 text-sm font-semibold';
@@ -125,11 +94,13 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
   const [ocupado, setOcupado] = useState(false);
 
   // ── 1 · público ──
-  const [origem, setOrigem] = useState<Origem>('manual');
+  const [origem, setOrigem] = useState<Origem>('produto');
   const [tipos, setTipos] = useState<string[]>([]);
+  const [contas, setContas] = useState<Contas>('ativas');
   const [desde, setDesde] = useState('');
   const [ate, setAte] = useState('');
-  const [situacao, setSituacao] = useState<'todas' | 'ativas' | 'inativas'>('ativas');
+  const [resumo, setResumo] = useState<Resumo | null>(null);
+  const [verZerados, setVerZerados] = useState(false);
   const [texto, setTexto] = useState('');
   const [audienciaId, setAudienciaId] = useState('');
   const [tagsDaLista, setTagsDaLista] = useState<{ tag: string; total: number }[]>([]);
@@ -137,13 +108,8 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
   const [previaPublico, setPreviaPublico] = useState<PreviaPublico | null>(null);
   const [contando, setContando] = useState(false);
 
-  // CSV da Kiwify, lido no navegador
-  const [vendas, setVendas] = useState<VendaKiwify[] | null>(null);
-  const [arquivo, setArquivo] = useState<{ nome: string; linhas: number; descartadas: number } | null>(null);
-  const [statusSel, setStatusSel] = useState<string[]>(['paid']);
-  const [produtosSel, setProdutosSel] = useState<string[]>([]);
-  const [csvDesde, setCsvDesde] = useState('');
-  const [csvAte, setCsvAte] = useState('');
+  // CSV da Kiwify: lido e filtrado no navegador, pelo mesmo componente da tela de listas.
+  const [kiwify, setKiwify] = useState<SelecaoKiwify | null>(null);
 
   // ── 2 · mensagem ──
   const [modo, setModo] = useState<'template' | 'texto'>('template');
@@ -196,47 +162,39 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
     return () => { vivo = false; };
   }, [origem, audienciaId]);
 
-  // ── CSV ──────────────────────────────────────────────────────────────
-  async function lerArquivo(f: File | undefined) {
-    setErro(null); setVendas(null); setArquivo(null);
-    if (!f) return;
-    try {
-      const linhas = csvParaObjetos(await f.text());
-      if (!ehExportacaoKiwify(linhas)) {
-        throw new Error('Este arquivo não parece a exportação de vendas da Kiwify (faltam as colunas "ID da venda", "Email" e "Data de Criação").');
-      }
-      const r = vendasDaKiwify(linhas);
-      setVendas(r.vendas);
-      setArquivo({ nome: f.name, linhas: linhas.length, descartadas: r.descartadas });
-      setStatusSel(r.vendas.some((v) => v.status === 'paid') ? ['paid'] : []);
-      setProdutosSel([]);
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao ler o arquivo');
-    }
-  }
-
-  const statusDoArquivo = useMemo(() => [...new Set((vendas ?? []).map((v) => v.status))].sort(), [vendas]);
-  const produtosDoArquivo = useMemo(() => [...new Set((vendas ?? []).map((v) => v.produto))].sort(), [vendas]);
-
-  const selecionadasCsv = useMemo(() => {
-    if (!vendas) return [];
-    return unicosPorEmail(
-      filtrarVendas(vendas, {
-        status: statusSel,
-        produtos: produtosSel,
-        desde: csvDesde || undefined,
-        ate: csvAte || undefined,
-      }),
-    );
-  }, [vendas, statusSel, produtosSel, csvDesde, csvAte]);
-
   const alternar = (lista: string[], v: string, set: (x: string[]) => void) =>
     set(lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
 
+  function periodo(dias: number | null) {
+    setDesde(dias === null ? '' : diasAtras(dias));
+    setAte('');
+  }
+  const periodoAtivo = PERIODOS.find((p) => (p.dias === null ? !desde && !ate : !ate && desde === diasAtras(p.dias)))?.id;
+
+  // Quanto cada opção alcança, para o produto e o período escolhidos: é o que
+  // impede a lista de parecer vazia quando a base está em contas, não em eventos.
+  useEffect(() => {
+    if (origem !== 'produto' || !produto) return;
+    let vivo = true;
+    const q = new URLSearchParams({ produto, ...(desde ? { desde } : {}), ...(ate ? { ate } : {}) });
+    api<Resumo>(`/api/admin/email/audiencias/resumo?${q}`)
+      .then((r) => { if (vivo) setResumo(r); })
+      .catch(() => { if (vivo) setResumo(null); });
+    return () => { vivo = false; };
+  }, [origem, produto, desde, ate]);
+
+  const eventosOrdenados = useMemo(() => {
+    const total = new Map((resumo?.eventos ?? []).map((e) => [e.valor, e.total]));
+    const lista = EVENTOS.map((e) => ({ ...e, total: total.get(e.valor) ?? 0 }));
+    return { com: lista.filter((e) => e.total > 0), sem: lista.filter((e) => e.total === 0) };
+  }, [resumo]);
+
   // ── contagem do público ──────────────────────────────────────────────
   function corpoDaOrigem(): Record<string, unknown> | null {
-    if (origem === 'eventos') return tipos.length ? { origem, produto, tipos, desde: desde || undefined, ate: ate || undefined } : null;
-    if (origem === 'contas') return { origem, produto, situacao };
+    if (origem === 'produto') {
+      if (!produto || (tipos.length === 0 && contas === 'nenhuma')) return null;
+      return { origem, produto, tipos, contas, desde: desde || undefined, ate: ate || undefined };
+    }
     if (origem === 'manual') return texto.trim().length >= 3 ? { origem, texto, produto: produto || undefined } : null;
     return null;
   }
@@ -260,12 +218,12 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
       }
     }, 600);
     return () => { vivo = false; clearTimeout(t); };
-  }, [origem, produto, tipos, desde, ate, situacao, texto]);
+  }, [origem, produto, tipos, contas, desde, ate, texto]);
 
   const audienciaSalva = audiencias?.find((a) => a.id === audienciaId) ?? null;
 
   const totalPublico: number | null =
-    origem === 'kiwify_csv' ? (vendas ? selecionadasCsv.length : null)
+    origem === 'kiwify_csv' ? (kiwify ? kiwify.membros.length : null)
     : origem === 'salva' ? (audienciaSalva?.membros ?? null)
     : (previaPublico?.total ?? null);
 
@@ -287,16 +245,12 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
     if (origem === 'salva') return audienciaId;
 
     if (origem === 'kiwify_csv') {
-      const membros = selecionadasCsv.map((v) => ({
-        email: v.email, nome: v.nome, telefone: v.telefone, documento: v.documento,
-        ref: `kiwify:${v.idVenda}`, tags: ['kiwify', `status:${v.status}`],
-      }));
-      const filtros = { arquivo: arquivo?.nome, status: statusSel, produtos: produtosSel, desde: csvDesde || null, ate: csvAte || null };
+      if (!kiwify?.membros.length) throw new Error('Nenhum e-mail na seleção');
       let id: string | undefined;
-      for (let i = 0; i < membros.length; i += TAMANHO_BLOCO) {
+      for (let i = 0; i < kiwify.membros.length; i += TAMANHO_BLOCO) {
         const r = await post('/api/admin/email/audiencias', {
-          origem, nome, produto: produto || undefined, filtros, audience_id: id,
-          membros: membros.slice(i, i + TAMANHO_BLOCO),
+          origem, nome, produto: produto || undefined, filtros: kiwify.filtros, audience_id: id,
+          membros: kiwify.membros.slice(i, i + TAMANHO_BLOCO),
         });
         id = (r.id as string) ?? id;
       }
@@ -325,9 +279,8 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
   }
 
   function limparFormulario() {
-    setNome(''); setTexto(''); setTipos([]); setPreviaPublico(null);
+    setNome(''); setTexto(''); setTipos([]); setPreviaPublico(null); setKiwify(null);
     setTemplate(''); setAssunto(''); setCorpo(CORPO_INICIAL);
-    setVendas(null); setArquivo(null);
   }
 
   async function salvarRascunho() {
@@ -495,39 +448,52 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
               </div>
             )}
 
-            {origem === 'contas' && (
-              <div>
-                <label htmlFor="p-sit" className={shellLabel}>Situação da conta</label>
-                <select id="p-sit" value={situacao} onChange={(e) => setSituacao(e.target.value as typeof situacao)} className={shellInput}>
-                  <option value="ativas">Só contas ativas</option>
-                  <option value="inativas">Só contas inativas</option>
-                  <option value="todas">Todas</option>
-                </select>
-              </div>
-            )}
-
-            {origem === 'eventos' && (
+            {origem === 'produto' && (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="p-desde" className={shellLabel}>Desde</label>
-                    <input id="p-desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className={shellInput} />
-                  </div>
-                  <div>
-                    <label htmlFor="p-ate" className={shellLabel}>Até</label>
-                    <input id="p-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} className={shellInput} />
-                  </div>
-                </div>
                 <fieldset>
                   <legend className={shellLabel}>Quem teve estes eventos</legend>
                   <div className="mt-1 space-y-1.5">
-                    {EVENTOS.map((e) => (
-                      <label key={e.valor} className="flex items-start gap-2 text-sm" title={e.explicacao}>
+                    {[...eventosOrdenados.com, ...(verZerados ? eventosOrdenados.sem : [])].map((e) => (
+                      <label key={e.valor} className={`flex items-start gap-2 text-sm ${e.total === 0 ? 'opacity-60' : ''}`} title={e.explicacao}>
                         <input type="checkbox" checked={tipos.includes(e.valor)} onChange={() => alternar(tipos, e.valor, setTipos)} className="mt-1" />
-                        <span>{e.rotulo}</span>
+                        <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                          <span>{e.rotulo}</span>
+                          <span className="rounded bg-surface-hover px-1.5 text-xs tabular-nums">{e.total}</span>
+                        </span>
                       </label>
                     ))}
                   </div>
+                  {eventosOrdenados.sem.length > 0 && (
+                    <button type="button" onClick={() => setVerZerados((v) => !v)} className="mt-2 text-xs text-muted-foreground underline">
+                      {verZerados ? 'Esconder' : 'Mostrar'} eventos sem registro neste período ({eventosOrdenados.sem.length})
+                    </button>
+                  )}
+                </fieldset>
+
+                <fieldset>
+                  <legend className={shellLabel}>E/ou quem tem conta no produto</legend>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {(['ativas', 'todas', 'inativas', 'nenhuma'] as const).map((c) => (
+                      <button key={c} type="button" onClick={() => setContas(c)} className={chip(contas === c)}>
+                        {c === 'nenhuma' ? 'Não incluir contas' : `Contas ${c}`}
+                        {c !== 'nenhuma' && resumo && <span className="ml-1.5 tabular-nums text-muted-foreground">{resumo.contas[c]}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <fieldset>
+                  <legend className={shellLabel}>Período <span className="font-normal normal-case text-muted-foreground">(opcional)</span></legend>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {PERIODOS.map((p) => (
+                      <button key={p.id} type="button" onClick={() => periodo(p.dias)} className={chip(periodoAtivo === p.id)}>{p.rotulo}</button>
+                    ))}
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-3">
+                    <input type="date" aria-label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} className={shellInput} />
+                    <input type="date" aria-label="Até" value={ate} onChange={(e) => setAte(e.target.value)} className={shellInput} />
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">Eventos: data em que chegaram. Contas: data em que foram criadas no produto.</p>
                 </fieldset>
               </>
             )}
@@ -541,62 +507,7 @@ export default function ComposerCampanha({ produto }: { produto: string }) {
               </div>
             )}
 
-            {origem === 'kiwify_csv' && (
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="p-csv"
-                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-[var(--card-border)] px-3 py-2.5 text-sm hover:bg-surface-hover"
-                  >
-                    <Upload size={15} aria-hidden />
-                    {arquivo ? `${arquivo.nome} — ${arquivo.linhas} linhas` : 'Escolher exportação de vendas (.csv)'}
-                  </label>
-                  <input id="p-csv" type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => void lerArquivo(e.target.files?.[0])} />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    O arquivo é lido no seu navegador; só os e-mails que passarem nos filtros vão para o servidor.
-                  </p>
-                </div>
-                {vendas && (
-                  <>
-                    <fieldset>
-                      <legend className={shellLabel}>Status da venda</legend>
-                      <div className="space-y-1">
-                        {statusDoArquivo.map((s) => (
-                          <label key={s} className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={statusSel.includes(s)} onChange={() => alternar(statusSel, s, setStatusSel)} />
-                            {ROTULO_STATUS_KIWIFY[s] ?? s}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <fieldset>
-                      <legend className={shellLabel}>Produto (vazio = todos)</legend>
-                      <div className="space-y-1">
-                        {produtosDoArquivo.map((p) => (
-                          <label key={p} className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={produtosSel.includes(p)} onChange={() => alternar(produtosSel, p, setProdutosSel)} />
-                            {p}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="p-cdesde" className={shellLabel}>Vendas desde</label>
-                        <input id="p-cdesde" type="date" value={csvDesde} onChange={(e) => setCsvDesde(e.target.value)} className={shellInput} />
-                      </div>
-                      <div>
-                        <label htmlFor="p-cate" className={shellLabel}>Até</label>
-                        <input id="p-cate" type="date" value={csvAte} onChange={(e) => setCsvAte(e.target.value)} className={shellInput} />
-                      </div>
-                    </div>
-                    {arquivo && arquivo.descartadas > 0 && (
-                      <p className="text-xs text-muted-foreground">{arquivo.descartadas} linha(s) sem e-mail ou data válidos foram ignoradas.</p>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+            {origem === 'kiwify_csv' && <ImportarKiwify onSelecao={setKiwify} onErro={setErro} />}
 
             <div className="rounded-lg border border-[var(--card-border)] p-3 text-sm" aria-live="polite">
               {totalPublico === null ? (
