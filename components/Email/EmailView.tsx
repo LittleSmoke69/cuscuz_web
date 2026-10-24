@@ -181,8 +181,6 @@ export default function EmailView() {
 
   return (
     <div className="space-y-4">
-      {aba !== 'envios' && <EnviosAoVivo onVerTudo={() => irPara('envios')} />}
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--card-border)] p-1">
           {PRINCIPAIS.map((a) => (
@@ -492,6 +490,10 @@ export default function EmailView() {
           </div>
         </section>
       )}
+
+      {/* Abaixo do trabalho do dia, e não acima: quem abre a página vem montar
+          uma campanha; o acompanhamento fica à mão logo depois. */}
+      {aba !== 'envios' && <EnviosAoVivo onVerTudo={() => irPara('envios')} />}
     </div>
   );
 }
