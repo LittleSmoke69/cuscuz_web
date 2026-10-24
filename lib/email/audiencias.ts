@@ -39,6 +39,22 @@ export interface FiltroEventos {
 export interface FiltroContas {
   produto: string;
   situacao: 'todas' | 'ativas' | 'inativas';
+  /** Conta criada no produto neste intervalo. Opcional. */
+  desde?: string;
+  ate?: string;
+}
+
+/**
+ * "Clientes do produto": quem teve estes eventos E/OU quem tem conta nesta
+ * situação. É a seleção padrão da tela — sem ela, escolher o B2B mostrava só
+ * os 12 eventos e escondia as 606 contas importadas.
+ */
+export interface FiltroProduto {
+  produto: string;
+  tipos: string[];
+  contas: 'nenhuma' | 'todas' | 'ativas' | 'inativas';
+  desde?: string;
+  ate?: string;
 }
 
 const PAGINA = 1000;
@@ -115,6 +131,7 @@ export async function candidatosDeEventos(f: FiltroEventos): Promise<{ produto: 
 
 export async function candidatosDeContas(f: FiltroContas): Promise<{ produto: { id: string; slug: string; name: string }; lista: Candidato[] }> {
   const produto = await produtoPorSlug(f.produto);
+  const { ini, fim } = janela(f.desde, f.ate);
 
   const bruto: Candidato[] = [];
   for (let de = 0; ; de += PAGINA) {
@@ -126,6 +143,8 @@ export async function candidatosDeContas(f: FiltroContas): Promise<{ produto: { 
       .range(de, de + PAGINA - 1);
     if (f.situacao === 'ativas') q = q.eq('is_active', true);
     if (f.situacao === 'inativas') q = q.eq('is_active', false);
+    if (ini) q = q.gte('created_at_remote', ini);
+    if (fim) q = q.lte('created_at_remote', fim);
 
     const { data, error } = await q;
     if (error) throw new Error(`Falha ao ler contas: ${error.message}`);
@@ -148,6 +167,66 @@ export async function candidatosDeContas(f: FiltroContas): Promise<{ produto: { 
     if (linhas.length < PAGINA) break;
   }
   return { produto, lista: unir(bruto) };
+}
+
+export async function candidatosDoProduto(f: FiltroProduto): Promise<{ produto: { id: string; slug: string; name: string }; lista: Candidato[] }> {
+  if (f.tipos.length === 0 && f.contas === 'nenhuma') {
+    throw new Error('Escolha ao menos um evento ou uma situação de conta');
+  }
+  const [ev, ct] = await Promise.all([
+    f.tipos.length > 0 ? candidatosDeEventos({ produto: f.produto, tipos: f.tipos, desde: f.desde, ate: f.ate }) : null,
+    f.contas !== 'nenhuma' ? candidatosDeContas({ produto: f.produto, situacao: f.contas, desde: f.desde, ate: f.ate }) : null,
+  ]);
+  const produto = (ev ?? ct)!.produto;
+  return { produto, lista: unir([...(ev?.lista ?? []), ...(ct?.lista ?? [])]) };
+}
+
+export interface ResumoDoProduto {
+  contas: { todas: number; ativas: number; inativas: number };
+  /** Catálogo inteiro, na ordem de prioridade dele, com quantos eventos cada tipo tem. */
+  eventos: { valor: string; total: number }[];
+}
+
+/**
+ * Quanto cada opção da tela alcança, antes de a pessoa escolher. É o que faz a
+ * lista parar de parecer vazia: o B2B mostra "606 contas" logo ao ser escolhido.
+ */
+export async function resumoDoProduto(slug: string, tipos: string[], desde?: string, ate?: string): Promise<ResumoDoProduto> {
+  const produto = await produtoPorSlug(slug);
+  const { ini, fim } = janela(desde, ate);
+
+  const contar = async (situacao: 'todas' | 'ativas' | 'inativas') => {
+    let q = supabaseService.from('product_accounts').select('id', { count: 'exact', head: true }).eq('product_id', produto.id);
+    if (situacao === 'ativas') q = q.eq('is_active', true);
+    if (situacao === 'inativas') q = q.eq('is_active', false);
+    if (ini) q = q.gte('created_at_remote', ini);
+    if (fim) q = q.lte('created_at_remote', fim);
+    const { count } = await q;
+    return count ?? 0;
+  };
+
+  const [todas, ativas, inativas, eventos] = await Promise.all([
+    contar('todas'),
+    contar('ativas'),
+    contar('inativas'),
+    Promise.all(
+      tipos.map(async (valor) => {
+        let q = supabaseService
+          .from('billing_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('product_id', produto.id)
+          .eq('env', 'prod')
+          .eq('event_type', valor)
+          .not('customer_email', 'is', null);
+        if (ini) q = q.gte('received_at', ini);
+        if (fim) q = q.lte('received_at', fim);
+        const { count } = await q;
+        return { valor, total: count ?? 0 };
+      }),
+    ),
+  ]);
+
+  return { contas: { todas, ativas, inativas }, eventos };
 }
 
 /** Texto colado → candidatos. Aceita vírgula, ponto e vírgula, espaço e quebra de linha. */
