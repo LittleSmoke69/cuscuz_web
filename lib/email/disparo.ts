@@ -113,8 +113,13 @@ export async function enfileirarEmailsDoEvento(
    * id do evento na chave, o cliente receberia duas boas-vindas da mesma
    * compra. Com o pedido, recebe uma. Renovação tem outro pedido e manda outra,
    * que é o comportamento certo.
+   *
+   * Sem pedido (carrinho abandonado), o escopo é tipo + pessoa + dia. O mesmo
+   * abandono do B2B chega duas vezes — pelo webhook e pela sincronização — e,
+   * com o id do evento na chave, o cliente recebia os dois e-mails.
    */
-  const escopo = ev.external_order_id ?? `evento:${ev.id}`;
+  const dia = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const escopo = ev.external_order_id || `${ev.event_type}:${email}:${dia}`;
 
   // ── 1. Templates que declaram este evento ────────────────────────────────
   const { data: templates } = await supabaseService
@@ -214,7 +219,31 @@ function variaveisDoEvento(
         ? `R$ ${(ev.amount_cents / 100).toFixed(2).replace('.', ',')}`
         : '',
     Motivo: motivoDoReembolso(ev),
+    ...dadosDoCheckout(ev),
     ...(extras?.senhaInicial ? { Senha: extras.senhaInicial } : {}),
+  };
+}
+
+/**
+ * Link para voltar ao pagamento, nome da oferta e valor quando o evento não
+ * traz `amount_cents` — o caso do carrinho abandonado da Cakto, que só manda
+ * `offer.price`. `{{LinkCheckout}}` estava no catálogo de variáveis e nunca
+ * era preenchida: o botão do e-mail de abandono sairia apontando para nada.
+ */
+function dadosDoCheckout(ev: EventoParaEmail): Record<string, string> {
+  const d = ev.normalized_json?.data ?? {};
+  const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const oferta = (d.offer ?? null) as { name?: unknown; price?: unknown } | null;
+  const produto = (d.product ?? null) as { name?: unknown } | null;
+
+  const link = texto(d.recoveryLink) ?? texto(d.checkoutUrl) ?? texto(d.checkout_url);
+  const nome = texto(oferta?.name) ?? texto(produto?.name);
+  const preco = typeof oferta?.price === 'number' ? oferta.price : null;
+
+  return {
+    ...(link && /^https:\/\//.test(link) ? { LinkCheckout: link } : {}),
+    ...(nome ? { Produto: nome } : {}),
+    ...(ev.amount_cents == null && preco != null ? { Valor: `R$ ${preco.toFixed(2).replace('.', ',')}` } : {}),
   };
 }
 
@@ -413,7 +442,9 @@ async function enviarItem(item: {
     if (faltando.length > 0) {
       return {
         estado: 'skipped',
-        motivo: `template ${item.template_key} promete ${faltando.join(', ')} e o valor não veio — a conta provavelmente não foi criada (entrega desligada?)`,
+        motivo: faltando.includes('LinkCheckout')
+          ? `template ${item.template_key} leva o cliente de volta ao pagamento e o evento não trouxe o link do checkout`
+          : `template ${item.template_key} promete ${faltando.join(', ')} e o valor não veio — a conta provavelmente não foi criada (entrega desligada?)`,
       };
     }
 
@@ -509,7 +540,7 @@ async function enviarItem(item: {
  * funcionam. A lista é curta de propósito — bloquear por qualquer variável
  * vazia transformaria um detalhe cosmético em e-mail não enviado.
  */
-const VARIAVEIS_CRITICAS = new Set(['Senha', 'Código']);
+const VARIAVEIS_CRITICAS = new Set(['Senha', 'Código', 'LinkCheckout']);
 
 export async function variaveisObrigatoriasFaltando(
   key: string,

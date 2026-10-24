@@ -39,6 +39,9 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0022` | audiências e disparo em massa (listas, disparos, origem `broadcast_id` na fila) |
 | `0023` | audiência "clientes do produto": eventos e contas numa seleção só |
 | `0024` | logo do B2B Extractor Web no topo dos templates dele; nova recuperação de senha |
+| `0025` | carrinho abandonado do B2B Extractor Web |
+| `0026` | carrinho abandonado do ZapFlows |
+| `0027` | endereço do ZapFlows na marca de e-mail (`zapflows.online`) |
 
 ### Depois da `0015`
 
