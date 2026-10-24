@@ -38,6 +38,7 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0021` | boas-vindas do B2B com a senha inicial padrão do produto |
 | `0022` | audiências e disparo em massa (listas, disparos, origem `broadcast_id` na fila) |
 | `0023` | audiência "clientes do produto": eventos e contas numa seleção só |
+| `0024` | logo do B2B Extractor Web no topo dos templates dele; nova recuperação de senha |
 
 ### Depois da `0015`
 
