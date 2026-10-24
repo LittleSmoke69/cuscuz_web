@@ -192,6 +192,34 @@ marcado só para outro sistema.
 Storage, e leitura é URL assinada do Storage para o navegador. Um arquivo de
 600 MB atravessando uma rota do Next seria memória do container e 413 do proxy.
 
+## E-mail transacional pedido pelo produto
+
+`POST /api/internal/email/v1/enviar` — mesma autenticação da Academy
+(`x-cuscuz-product` + `x-internal-api-key`). Para o que nasce dentro do
+produto e não é evento de faturamento: hoje, só o código de recuperação de
+senha.
+
+```jsonc
+// pedido
+{ "template": "password_reset", "para": "cliente@exemplo.com",
+  "vars": { "Código": "482913", "Nome": "Maria" } }
+// resposta
+{ "ok": true, "data": { "enviado": true } }
+```
+
+| Regra | Por quê |
+|---|---|
+| Só templates de uma lista fechada (`password_reset`) | Uma chave vazada não vira canal de spam com a marca do produto |
+| `vars.Código` obrigatório (com acento) | É o nome no template; sem ele a mensagem promete um código que não traz |
+| 5 por destinatário a cada 15 min; 300 por produto por hora → 429 | Ninguém inunda a caixa de um terceiro pelo formulário do produto |
+| Envia na hora, fora da cota de marketing | Código de senha não pode esperar a fila |
+| `unsubscribe` não bloqueia; `hard_bounce`, `complaint` e `invalid` sim → 422 | Sair das promoções não tira o acesso à própria conta |
+| O código não fica no Cuscuz (vai mascarado no histórico) | O produto é o dono do código; o Cuscuz só entrega |
+
+Erros: 400 (corpo), 401/404/503 (autenticação), 409 (produto sem marca ou
+template desligado), 429, 502 (o SMTP recusou). O produto deve responder ao
+usuário sempre a mesma mensagem genérica, exista a conta ou não.
+
 ## Estado hoje
 
 | Produto | Contrato | Exporta |
