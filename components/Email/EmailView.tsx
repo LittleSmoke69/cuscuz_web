@@ -7,6 +7,7 @@ import { ATRASOS, CORPO_PADRAO, EVENTOS, VARIAVEIS, rotuloDoAtraso, rotuloDoEven
 import EditorTemplate from '@/components/Email/EditorTemplate';
 import ContasSmtp from '@/components/Email/ContasSmtp';
 import Envios from '@/components/Email/Envios';
+import Audiencias from '@/components/Email/Audiencias';
 
 interface Produto { slug: string; name: string }
 
@@ -39,7 +40,7 @@ const ORIGEM: Record<TemplateLinha['origem'], { rotulo: string; titulo: string }
   codigo: { rotulo: 'do código', titulo: 'Ainda não existe linha no banco; vale a reserva do código' },
 };
 
-type Aba = 'templates' | 'contas' | 'campanhas' | 'envios' | 'importar';
+type Aba = 'templates' | 'contas' | 'campanhas' | 'audiencias' | 'envios' | 'importar';
 
 /**
  * Abas em que "todos os produtos" não é um estado possível.
@@ -159,6 +160,7 @@ export default function EmailView() {
     { id: 'templates', rotulo: 'Templates' },
     { id: 'contas', rotulo: 'Contas de envio' },
     { id: 'campanhas', rotulo: 'Campanhas por evento' },
+    { id: 'audiencias', rotulo: 'Audiências e disparo' },
     { id: 'envios', rotulo: 'Disparos' },
     { id: 'importar', rotulo: 'Importar do produto' },
   ];
@@ -427,6 +429,8 @@ export default function EmailView() {
       )}
 
       {aba === 'contas' && <ContasSmtp />}
+
+      {aba === 'audiencias' && <Audiencias />}
 
       {aba === 'envios' && <Envios produto={produto} />}
 

@@ -1,7 +1,9 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { renderizarTemplate } from '@/lib/email/templates';
 import { enviar } from '@/lib/email/smtp';
-import type { Marca } from '@/lib/email/layout';
+import { aplicarVariaveis, htmlParaTexto, montarLayout, type Marca } from '@/lib/email/layout';
+import { motivoDeSupressao } from '@/lib/email/supressao';
+import { linkDeDescadastro } from '@/lib/email/descadastro';
 
 /**
  * A ligação que faltava: evento de faturamento → e-mail.
@@ -96,13 +98,9 @@ export async function enfileirarEmailsDoEvento(
 
   // Supressão vale antes de enfileirar: não adianta agendar para quem pediu
   // para sair ou para um endereço que já voltou como inexistente.
-  const { data: supressao } = await supabaseService
-    .from('email_suppressions')
-    .select('reason')
-    .eq('email_normalized', email)
-    .maybeSingle();
-  if (supressao) {
-    return { enfileirados: 0, motivos: [`endereço suprimido: ${(supressao as { reason: string }).reason}`] };
+  const motivoSupressao = await motivoDeSupressao(email, ev.product_id);
+  if (motivoSupressao) {
+    return { enfileirados: 0, motivos: [`endereço suprimido: ${motivoSupressao}`] };
   }
 
   const linhas: Record<string, unknown>[] = [];
@@ -269,7 +267,7 @@ export async function drenarFilaDeEmail(limite = 50): Promise<ResultadoDrenagem>
   const { data } = await supabaseService
     .from('email_event_schedule')
     .select(
-      'id, campaign_id, template_key, product_id, event_type, customer_email, payload_json, attempts, source_event_id',
+      'id, campaign_id, broadcast_id, template_key, product_id, event_type, customer_email, payload_json, attempts, source_event_id',
     )
     .eq('status', 'pending')
     .lte('due_at', new Date().toISOString())
@@ -279,6 +277,7 @@ export async function drenarFilaDeEmail(limite = 50): Promise<ResultadoDrenagem>
   const pendentes = (data ?? []) as {
     id: string;
     campaign_id: string | null;
+    broadcast_id: string | null;
     template_key: string | null;
     product_id: string;
     event_type: string;
@@ -288,7 +287,26 @@ export async function drenarFilaDeEmail(limite = 50): Promise<ResultadoDrenagem>
     source_event_id: string | null;
   }[];
 
+  /*
+   * Cota de marketing esgotada: o resto dos disparos desta rodada nem tenta.
+   * Cada tentativa custaria uma reserva e uma devolução no banco para ouvir a
+   * mesma resposta, e sem adiar o `due_at` os mesmos itens voltariam a ocupar o
+   * começo da fila a cada minuto, empurrando o transacional para fora do lote.
+   */
+  let semCotaDeMarketing = false;
+  const adiar = async (id: string) => {
+    await supabaseService
+      .from('email_event_schedule')
+      .update({ due_at: new Date(Date.now() + 30 * 60_000).toISOString() })
+      .eq('id', id);
+  };
+
   for (const item of pendentes) {
+    if (item.broadcast_id && semCotaDeMarketing) {
+      await adiar(item.id);
+      continue;
+    }
+
     const { data: reservado } = await supabaseService
       .from('email_event_schedule')
       .update({ status: 'processing', attempts: item.attempts + 1 })
@@ -301,6 +319,23 @@ export async function drenarFilaDeEmail(limite = 50): Promise<ResultadoDrenagem>
 
     try {
       const saida = await enviarItem(item);
+
+      if (saida.estado === 'adiado') {
+        // Devolve a tentativa que acabou de ser reservada: esperar a cota não é falha.
+        semCotaDeMarketing = true;
+        await supabaseService
+          .from('email_event_schedule')
+          .update({
+            status: 'pending',
+            attempts: item.attempts,
+            last_error: saida.motivo ?? null,
+            due_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+          })
+          .eq('id', item.id);
+        res.detalhes.push({ id: item.id, destino: item.customer_email, estado: 'adiado', ...(saida.motivo ? { motivo: saida.motivo } : {}) });
+        continue;
+      }
+
       if (saida.estado === 'sent') {
         res.enviados++;
       } else {
@@ -341,14 +376,17 @@ export async function drenarFilaDeEmail(limite = 50): Promise<ResultadoDrenagem>
 async function enviarItem(item: {
   id: string;
   campaign_id: string | null;
+  broadcast_id: string | null;
   template_key: string | null;
   product_id: string;
   customer_email: string;
   payload_json: Record<string, string>;
   source_event_id: string | null;
-}): Promise<{ estado: 'sent' | 'skipped'; motivo?: string }> {
+}): Promise<{ estado: 'sent' | 'skipped' | 'adiado'; motivo?: string }> {
   const marca = await lerMarca(item.product_id);
   if (!marca) return { estado: 'skipped', motivo: 'produto sem marca de e-mail cadastrada' };
+
+  if (item.broadcast_id) return enviarDeDisparo({ ...item, broadcast_id: item.broadcast_id }, marca);
 
   let assunto: string;
   let html: string;
@@ -473,7 +511,7 @@ async function enviarItem(item: {
  */
 const VARIAVEIS_CRITICAS = new Set(['Senha', 'Código']);
 
-async function variaveisObrigatoriasFaltando(
+export async function variaveisObrigatoriasFaltando(
   key: string,
   productId: string,
   vars: Record<string, string>,
@@ -492,7 +530,7 @@ async function variaveisObrigatoriasFaltando(
     .filter((nome) => VARIAVEIS_CRITICAS.has(nome) && !vars[nome]);
 }
 
-async function lerMarca(productId: string): Promise<{ id: string; marca: Marca } | null> {
+export async function lerMarca(productId: string): Promise<{ id: string; marca: Marca } | null> {
   const { data } = await supabaseService
     .from('email_brands')
     .select(
@@ -505,4 +543,154 @@ async function lerMarca(productId: string): Promise<{ id: string; marca: Marca }
   if (!data) return null;
   const b = data as { id: string } & Marca;
   return { id: b.id, marca: b };
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Disparo em massa (email_broadcasts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface Disparo {
+  id: string;
+  product_id: string;
+  template_key: string | null;
+  subject: string | null;
+  body_html: string | null;
+  use_brand_layout: boolean;
+  purpose: 'marketing' | 'transactional';
+  status: string;
+}
+
+export async function lerDisparo(id: string): Promise<Disparo | null> {
+  const { data } = await supabaseService
+    .from('email_broadcasts')
+    .select('id, product_id, template_key, subject, body_html, use_brand_layout, purpose, status')
+    .eq('id', id)
+    .maybeSingle();
+  return (data as Disparo | null) ?? null;
+}
+
+/** Variáveis de um destinatário de lista: o que o template pode usar. */
+export function variaveisDoMembro(m: {
+  email: string;
+  name: string | null;
+  phone: string | null;
+  vars_json: Record<string, string> | null;
+}): Record<string, string> {
+  const nome = (m.name ?? '').trim();
+  return {
+    Nome: nome || 'cliente',
+    PrimeiroNome: nome ? nome.split(/\s+/)[0]! : '',
+    Email: m.email,
+    Telefone: m.phone ?? '',
+    ...(m.vars_json ?? {}),
+  };
+}
+
+/**
+ * Monta assunto, HTML e texto de um disparo para UM destinatário.
+ *
+ * O descadastro entra só no marketing: aviso transacional ("seu acesso está
+ * pronto") não tem o que cancelar, e um link de sair num e-mail de acesso
+ * convida a clicar por engano.
+ */
+export async function renderizarDisparo(
+  d: Disparo,
+  marca: { id: string; marca: Marca },
+  email: string,
+  vars: Record<string, string>,
+): Promise<{ assunto: string; html: string; texto: string; cabecalhos: Record<string, string> } | { pular: string }> {
+  const descadastro = d.purpose === 'marketing' ? linkDeDescadastro(email, d.product_id) : null;
+  const cabecalhos: Record<string, string> = descadastro
+    ? { 'List-Unsubscribe': `<${descadastro}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+    : {};
+
+  if (d.template_key) {
+    const faltando = await variaveisObrigatoriasFaltando(d.template_key, d.product_id, vars);
+    if (faltando.length > 0) {
+      return { pular: `template ${d.template_key} promete ${faltando.join(', ')} e disparo em massa não tem esse valor` };
+    }
+    const r = await renderizarTemplate({
+      key: d.template_key,
+      productId: d.product_id,
+      marca: marca.marca,
+      vars,
+      unsubscribeUrl: descadastro,
+    });
+    if (!r) return { pular: `template ${d.template_key} não existe` };
+    if (!r.enabled) return { pular: `template ${d.template_key} desligado` };
+    return { assunto: r.subject, html: r.html, texto: r.text, cabecalhos };
+  }
+
+  const todas = { Marca: marca.marca.name, Url: marca.marca.site_url ?? '', ...vars };
+  const corpo = aplicarVariaveis(d.body_html ?? '', todas);
+  return {
+    assunto: aplicarVariaveis(d.subject ?? '', todas),
+    html: d.use_brand_layout ? montarLayout(marca.marca, corpo, { unsubscribeUrl: descadastro }) : corpo,
+    texto: htmlParaTexto(corpo),
+    cabecalhos,
+  };
+}
+
+async function enviarDeDisparo(
+  item: {
+    id: string;
+    broadcast_id: string;
+    product_id: string;
+    customer_email: string;
+    payload_json: Record<string, string>;
+  },
+  marca: { id: string; marca: Marca },
+): Promise<{ estado: 'sent' | 'skipped' | 'adiado'; motivo?: string }> {
+  const d = await lerDisparo(item.broadcast_id);
+  if (!d) return { estado: 'skipped', motivo: 'disparo removido' };
+  if (d.status !== 'queued') return { estado: 'skipped', motivo: `disparo ${d.status}` };
+
+  // Reconsulta a supressão no envio: quem se descadastrou entre o agendamento e
+  // a saída não pode receber.
+  const suprimido = await motivoDeSupressao(item.customer_email, item.product_id);
+  if (suprimido) return { estado: 'skipped', motivo: `endereço suprimido: ${suprimido}` };
+
+  const r = await renderizarDisparo(d, marca, item.customer_email, item.payload_json ?? {});
+  if ('pular' in r) return { estado: 'skipped', motivo: r.pular };
+
+  const marketing = d.purpose === 'marketing';
+  const envio = await enviar({
+    productId: item.product_id,
+    envio: {
+      para: item.customer_email,
+      assunto: r.assunto,
+      html: r.html,
+      texto: r.texto,
+      fromName: marca.marca.from_name,
+      fromEmail: marca.marca.from_email,
+      headers: r.cabecalhos,
+    },
+    estrito: marketing,
+    purpose: d.purpose,
+  });
+
+  if (!envio.enviado && envio.semConta && marketing) {
+    return { estado: 'adiado', motivo: envio.motivo };
+  }
+
+  const { error: erroLog } = await supabaseService.from('email_logs').insert({
+    product_id: item.product_id,
+    brand_id: marca.id,
+    recipient: item.customer_email,
+    subject: r.assunto,
+    template_key: d.template_key,
+    category: marketing ? 'marketing' : 'transactional',
+    status: envio.enviado ? 'sent' : 'failed',
+    error: envio.enviado ? null : (envio.motivo ?? null),
+    smtp_account_id: envio.contaId ?? null,
+    dedup_key: `sched:${item.id}`,
+    sent_at: envio.enviado ? new Date().toISOString() : null,
+  });
+  if (erroLog && erroLog.code !== '23505') {
+    console.error('[email] falha ao registrar envio do disparo:', erroLog.message);
+  }
+
+  if (!envio.enviado) throw new Error(envio.motivo ?? 'envio falhou sem motivo');
+  return { estado: 'sent' };
 }

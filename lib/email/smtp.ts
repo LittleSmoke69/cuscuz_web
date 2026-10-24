@@ -203,6 +203,8 @@ export interface Envio {
   texto?: string;
   fromName?: string | null;
   fromEmail?: string | null;
+  /** Cabeçalhos extras (List-Unsubscribe nos disparos em massa). */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -218,7 +220,7 @@ export async function enviar(params: {
   envio: Envio;
   estrito?: boolean;
   purpose?: 'any' | 'transactional' | 'marketing';
-}): Promise<{ enviado: boolean; contaId?: string; motivo?: string }> {
+}): Promise<{ enviado: boolean; contaId?: string; motivo?: string; semConta?: boolean }> {
   const { data, error } = await supabaseService.rpc('claim_smtp_account', {
     p_product_id: params.productId,
     p_strict: params.estrito ?? true,
@@ -227,7 +229,9 @@ export async function enviar(params: {
 
   if (error) throw new Error(`Falha ao reservar conta SMTP: ${error.message}`);
   const conta = (Array.isArray(data) ? data[0] : data) as ContaSmtp | null;
-  if (!conta) return { enviado: false, motivo: 'nenhuma conta disponível (ou cota do dia esgotada)' };
+  // `semConta` separa "não há caixa com cota hoje" de "o SMTP recusou": o
+  // primeiro se resolve esperando, o segundo é falha de verdade e gasta tentativa.
+  if (!conta) return { enviado: false, semConta: true, motivo: 'nenhuma conta disponível (ou cota do dia esgotada)' };
 
   const senha = await lerSenha(conta.id);
   if (!senha) {
@@ -249,6 +253,7 @@ export async function enviar(params: {
       subject: params.envio.assunto,
       html: params.envio.html,
       text: params.envio.texto,
+      ...(params.envio.headers ? { headers: params.envio.headers } : {}),
     });
 
     await supabaseService

@@ -33,6 +33,7 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0015` | regra de roteamento, formato do id de usuário, planos e fila de e-mail |
 | `0016` | quem envia o e-mail de cada produto; marca do GLeads |
 | `0017` | template de reembolso solicitado, um texto por SaaS |
+| `0022` | audiências e disparo em massa (listas, disparos, origem `broadcast_id` na fila) |
 
 ### Depois da `0015`
 
