@@ -33,7 +33,11 @@ SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
 | `0015` | regra de roteamento, formato do id de usuário, planos e fila de e-mail |
 | `0016` | quem envia o e-mail de cada produto; marca do GLeads |
 | `0017` | template de reembolso solicitado, um texto por SaaS |
+| `0019` | `provisionar_produto`; cadastro de B2B Extrator, AdsMax e LigZap |
+| `0020` | templates próprios do B2B Extrator; o Cuscuz passa a enviar o e-mail dele |
+| `0021` | boas-vindas do B2B com a senha inicial padrão do produto |
 | `0022` | audiências e disparo em massa (listas, disparos, origem `broadcast_id` na fila) |
+| `0023` | audiência "clientes do produto": eventos e contas numa seleção só |
 
 ### Depois da `0015`
 
