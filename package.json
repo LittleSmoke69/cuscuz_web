@@ -18,6 +18,7 @@
     "varre:bundle": "bash scripts/varre-bundle.sh",
     "clean": "rm -rf .next node_modules/.cache",
     "importa:smtp": "tsx scripts/importa-smtp-do-ztm.ts",
+    "importa:leads-b2b": "tsx --env-file=.env scripts/importa-leads-b2b.ts",
     "repara:roteamento": "tsx scripts/repara-roteamento.ts"
   },
   "dependencies": {

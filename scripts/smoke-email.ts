@@ -11,6 +11,8 @@
 import { TEMPLATES_PADRAO } from '../lib/email/templates-padrao';
 import { aplicarVariaveis, htmlParaTexto, montarLayout, type Marca } from '../lib/email/layout';
 import { EVENTOS, VARIAVEIS, rotuloDoAtraso, rotuloDoEvento } from '../lib/email/eventos';
+import { csvParaObjetos, dataKiwify, ehExportacaoKiwify, filtrarVendas, unicosPorEmail, vendasDaKiwify } from '../lib/email/csv';
+import { candidatosDeTexto } from '../lib/email/audiencias';
 
 let falhas = 0;
 const check = (nome: string, cond: boolean, extra?: unknown) => {
@@ -146,6 +148,29 @@ check('refund_requested esta no catalogo',
   EVENTOS.some((e) => e.valor === 'refund_requested'));
 check('refund_requested e DIFERENTE de refund',
   EVENTOS.some((e) => e.valor === 'refund') && rotuloDoEvento('refund_requested') !== rotuloDoEvento('refund'));
+
+// ── CSV da Kiwify e audiências ───────────────────────────────────────────
+const csv = [
+  'ID da venda,Status,Produto,Cliente,Email,CPF / CNPJ,Celular,Preço base do produto,Pagamento,Data de Criação',
+  'a1,paid,"B2B - EXTRACTOR 2025","Silva, João ""Zé""",JOAO@X.COM,123.456.789-00,+5511999990000,47.00,pix,22/10/2026 10:00:00',
+  'a2,paid,B2B - EXTRACTOR 2025,João,joao@x.com,,,47.00,pix,01/03/2026 09:00:00',
+  'a3,refused,B2B - EXTRACTOR 2025,Maria,maria@x.com,,,47.00,pix,01/03/2026 09:00:00',
+  'a4,paid,B2B - EXTRACTOR 2025,Velho,velho@x.com,,,47.00,pix,15/10/2025 09:00:00',
+  'a5,paid,Outro,Sem email,nao-e-email,,,47.00,pix,01/03/2026 09:00:00',
+].join('\r\n');
+const objs = csvParaObjetos(csv);
+check('CSV: aspas, vírgula e aspas escapadas no campo', objs[0]?.['Cliente'] === 'Silva, João "Zé"', objs[0]);
+check('CSV: reconhecido como exportação da Kiwify', ehExportacaoKiwify(objs));
+check('CSV: data BR vira ISO em Brasília', dataKiwify('23/10/2026 08:06:54') === '2026-10-23T08:06:54-03:00');
+const { vendas, descartadas } = vendasDaKiwify(objs);
+check('CSV: linha sem e-mail válido é descartada', vendas.length === 4 && descartadas === 1, { vendas: vendas.length, descartadas });
+const nojanela = filtrarVendas(vendas, { status: ['paid'], desde: '2025-10-23', ate: '2026-10-23' });
+check('filtro: status e janela (venda de 15/10/2025 fora)', nojanela.length === 2, nojanela.map((v) => v.idVenda));
+const unicos = unicosPorEmail(nojanela);
+check('um registro por e-mail, e é a venda mais recente', unicos.length === 1 && unicos[0]?.idVenda === 'a1' && unicos[0]?.email === 'joao@x.com', unicos);
+check('documento e telefone saem só com dígitos', unicos[0]?.documento === '12345678900' && unicos[0]?.telefone === '5511999990000', unicos[0]);
+const colado = candidatosDeTexto('a@x.com, B@X.com;  a@x.com\nruim\nc@x.com');
+check('texto colado: normaliza, deduplica e separa inválidos', colado.lista.length === 3 && colado.invalidos.length === 1, colado);
 
 console.log(falhas === 0 ? '\nTodos passaram.' : `\n${falhas} FALHA(S).`);
 process.exit(falhas === 0 ? 0 : 1);
