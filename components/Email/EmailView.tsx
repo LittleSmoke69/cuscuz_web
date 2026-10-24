@@ -9,6 +9,7 @@ import ComposerCampanha from '@/components/Email/ComposerCampanha';
 import PreviaEmail from '@/components/Email/PreviaEmail';
 import ContasSmtp from '@/components/Email/ContasSmtp';
 import Envios from '@/components/Email/Envios';
+import EnviosAoVivo from '@/components/Email/EnviosAoVivo';
 
 interface Produto { slug: string; name: string }
 
@@ -180,6 +181,8 @@ export default function EmailView() {
 
   return (
     <div className="space-y-4">
+      {aba !== 'envios' && <EnviosAoVivo onVerTudo={() => irPara('envios')} />}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--card-border)] p-1">
           {PRINCIPAIS.map((a) => (
