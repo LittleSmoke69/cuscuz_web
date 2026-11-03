@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { emailValido, normalizarEmail } from '@/lib/identity/normalize';
-import { entregarEvento } from '@/lib/ingest/entregar-ao-produto';
+import { entregarEvento, type ResultadoEntrega } from '@/lib/ingest/entregar-ao-produto';
 import { enfileirarEmailsDoEvento } from '@/lib/email/disparo';
 
 /**
@@ -76,7 +76,20 @@ interface EventoRow {
   normalized_json: { offer_name?: string | null } | null;
 }
 
-export async function processarEvento(eventoId: string): Promise<void> {
+export interface OpcoesProcessamento {
+  /**
+   * Não entrega ao produto. É o caso de todo evento PUXADO da API do produto:
+   * ele já o recebeu e aplicou, reenviar repetiria a liberação.
+   */
+  semEntrega?: boolean;
+  /** Não enfileira e-mail (backfill de eventos antigos). */
+  semEmail?: boolean;
+}
+
+export async function processarEvento(
+  eventoId: string,
+  opcoes: OpcoesProcessamento = {},
+): Promise<void> {
   const { data, error } = await supabaseService
     .from('billing_events')
     .select(
@@ -105,7 +118,12 @@ export async function processarEvento(eventoId: string): Promise<void> {
      * processado e o cron retenta — mas o registro financeiro já está no
      * armazém e não se perde.
      */
-    const entrega = await entregarEvento(ev.id);
+    const entrega: ResultadoEntrega = opcoes.semEntrega
+      ? {
+          entregue: false,
+          motivo: `puxado da API do produto: ele já aplicou${opcoes.semEmail ? ' (backfill, sem e-mail)' : ''}`,
+        }
+      : await entregarEvento(ev.id);
 
     /*
      * Enfileira o e-mail DEPOIS da entrega e fora do try principal.
@@ -118,7 +136,7 @@ export async function processarEvento(eventoId: string): Promise<void> {
      * Depois porque a boas-vindas costuma depender do que a entrega criou.
      */
     let avisoEmail: string | null = null;
-    try {
+    if (!opcoes.semEmail) try {
       const fila = await enfileirarEmailsDoEvento(ev.id, {
         senhaInicial: entrega.entregue ? (entrega.senhaInicial ?? null) : null,
       });

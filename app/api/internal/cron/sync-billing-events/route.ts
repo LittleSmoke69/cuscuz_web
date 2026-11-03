@@ -15,16 +15,34 @@ export const maxDuration = 120;
  * novo e o ZapFlows nem tem autenticação S2S.
  *
  * Produto sem chave no cofre é PULADO, não é erro: ainda não foi ligado.
+ *
+ * Backfill manual (mesma autenticação do cron):
+ *   ?produto=gleads          só esse produto
+ *   ?since=2026-09-01T00:00Z começa a janela aqui (não mexe na marca d'água)
+ *   ?dry=1                   só lê e resume o que entraria, sem gravar
+ *   ?efeitos=0               grava e registra pagamento, sem entregar nem enviar e-mail
+ *   ?rota=legada             usa a API interna antiga (/api/internal/webhook-events,
+ *                            os 100 eventos mais NOVOS) em vez da v1 do contrato
  */
 async function executar(req: NextRequest) {
   const auth = autenticarCron(req);
   if (!auth.ok) return fail(auth.status, auth.erro);
 
-  const { data, error } = await supabaseService
+  const q = req.nextUrl.searchParams;
+  const soProduto = q.get('produto');
+  const since = q.get('since');
+  if (since && Number.isNaN(Date.parse(since))) return fail(400, 'since inválido');
+  const dry = q.get('dry') === '1';
+  const efeitos = q.get('efeitos') !== '0';
+  const caminho = q.get('rota') === 'legada' ? '/api/internal/webhook-events' : undefined;
+
+  let consulta = supabaseService
     .from('products')
-    .select('id, slug, name, base_url, is_active, contract_version, capabilities_json')
+    .select('id, slug, name, base_url, is_active, contract_version, capabilities_json, architecture_json')
     .eq('is_active', true)
     .order('sort_order');
+  if (soProduto) consulta = consulta.eq('slug', soProduto);
+  const { data, error } = await consulta;
 
   if (error) return fail(500, `Falha ao listar produtos: ${error.message}`);
 
@@ -34,6 +52,7 @@ async function executar(req: NextRequest) {
     base_url: string;
     contract_version: number;
     capabilities_json: string[] | null;
+    architecture_json: { billing_events_route?: string } | null;
   }[];
   const resultados: ResultadoSync[] = [];
 
@@ -47,6 +66,11 @@ async function executar(req: NextRequest) {
           baseUrl: p.base_url,
           contractVersion: p.contract_version ?? 0,
           capabilities: Array.isArray(p.capabilities_json) ? p.capabilities_json : [],
+          rotaConfigurada: p.architecture_json?.billing_events_route ?? null,
+          since: since ?? undefined,
+          caminho,
+          dry,
+          efeitos,
         }),
       );
     } catch (e) {

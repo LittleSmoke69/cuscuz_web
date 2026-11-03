@@ -78,11 +78,24 @@ export async function enfileirarEmailsDoEvento(
    */
   const { data: prod } = await supabaseService
     .from('products')
-    .select('email_mode')
+    .select('email_mode, architecture_json')
     .eq('id', ev.product_id)
     .maybeSingle();
 
-  const modo = (prod as { email_mode: string } | null)?.email_mode ?? 'off';
+  const produto = prod as {
+    email_mode: string;
+    architecture_json: { senha_inicial_padrao?: string } | null;
+  } | null;
+  const modo = produto?.email_mode ?? 'off';
+
+  /*
+   * Produto que cria a conta sozinho com senha fixa (o GLeads, na compra pela
+   * Cakto) não devolve senha nenhuma ao Cuscuz — e o `welcome` exige
+   * `{{Senha}}`. A senha fixa vem da configuração do produto, nunca do código.
+   * A senha devolvida por uma entrega, quando existe, tem precedência.
+   */
+  const senhaPadrao = produto?.architecture_json?.senha_inicial_padrao?.trim() || null;
+  extras = { ...extras, senhaInicial: extras?.senhaInicial ?? senhaPadrao };
   if (modo === 'produto') {
     return { enfileirados: 0, motivos: ['o próprio produto envia este e-mail'] };
   }
