@@ -32,7 +32,16 @@ export async function GET(req: NextRequest) {
       .order('event_type')
       .order('delay_minutes');
 
-    if (slug) q = q.eq('products.slug', slug);
+    /*
+     * Filtro por id, não por `products.slug` embutido: sobre junção embutida
+     * o `.eq` filtra a JUNÇÃO, não a linha — as linhas de outros produtos
+     * continuariam vindo, com `products` nulo (ver envios/route.ts).
+     */
+    if (slug) {
+      const { data: alvo } = await supabaseService.from('products').select('id').eq('slug', slug).maybeSingle();
+      if (!alvo) return fail(404, `Produto "${slug}" não existe.`);
+      q = q.eq('product_id', (alvo as { id: string }).id);
+    }
 
     const { data, error } = await q;
     if (error) throw new Error(error.message);

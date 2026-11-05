@@ -70,7 +70,16 @@ export async function GET(req: NextRequest) {
     const env = sp.get('env');
     const q = (sp.get('q') ?? '').trim();
 
-    if (produto) query = query.eq('products.slug', produto);
+    /*
+     * Filtro por id, não por `products.slug` embutido: sobre junção embutida
+     * o `.eq` filtra a JUNÇÃO, não a linha — as linhas de outros produtos
+     * continuariam vindo, com `products` nulo (ver envios/route.ts).
+     */
+    if (produto) {
+      const { data: alvo } = await supabaseService.from('products').select('id').eq('slug', produto).maybeSingle();
+      // Slug inexistente: id nulo devolve lista vazia sem esvaziar o seletor.
+      query = query.eq('product_id', (alvo as { id: string } | null)?.id ?? '00000000-0000-0000-0000-000000000000');
+    }
     if (status) query = query.eq('status', status);
     if (metodo) query = query.eq('payment_method', metodo);
     // Por padrão só produção: misturar teste com real no mesmo total é como se

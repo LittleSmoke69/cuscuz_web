@@ -30,12 +30,35 @@ export async function GET(req: NextRequest) {
 
     // Lista do BANCO, não uma lista fixa: gateway novo é um INSERT e tem que
     // aparecer aqui sem deploy.
-    const gateways = (await listarGateways()).map((g) => montarUrlsDoGateway(g, podeRevelar));
+    const lista = await listarGateways();
+
+    /*
+     * Último evento POR gateway. O cartão de cada webhook mostrava o último
+     * evento de todos — com a Kiwify parada há uma semana, o cartão dela
+     * continuava verde porque a Cakto tinha recebido algo agora há pouco.
+     */
+    const ultimos = await Promise.all(
+      lista.map(async (g) => {
+        const { data } = await supabaseService
+          .from('billing_events')
+          .select('received_at')
+          .eq('gateway_id', g.id)
+          .order('received_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        return [g.slug, (data as { received_at: string } | null)?.received_at ?? null] as const;
+      }),
+    );
+    const ultimoPorGateway = new Map(ultimos);
+    const gateways = lista.map((g) => ({
+      ...montarUrlsDoGateway(g, podeRevelar),
+      ultimo_evento_em: ultimoPorGateway.get(g.slug) ?? null,
+    }));
 
     const sp = req.nextUrl.searchParams;
     const limite = Math.min(Math.max(parseInt(sp.get('limit') || '50', 10) || 50, 1), 200);
     const filtroProduto = sp.get('produto');
-    const filtroStatus = sp.get('status'); // routed | unrouted | ambiguous
+    const filtroStatus = sp.get('status'); // routed | unrouted | ambiguous | erro
 
     let q = supabaseService
       .from('billing_events')
@@ -48,8 +71,19 @@ export async function GET(req: NextRequest) {
       .order('received_at', { ascending: false })
       .limit(limite);
 
-    if (filtroStatus) q = q.eq('routing_status', filtroStatus);
-    if (filtroProduto) q = q.eq('products.slug', filtroProduto);
+    // "erro" não é um routing_status: é o evento que foi atribuído e quebrou
+    // ao processar — o que mais precisa de atenção e não tinha filtro.
+    if (filtroStatus === 'erro') q = q.not('process_error', 'is', null);
+    else if (filtroStatus) q = q.eq('routing_status', filtroStatus);
+    /*
+     * Filtro por id, não por `products.slug` embutido: sobre junção embutida
+     * o `.eq` filtra a JUNÇÃO, não a linha — as linhas de outros produtos
+     * continuariam vindo, com `products` nulo (ver envios/route.ts).
+     */
+    if (filtroProduto) {
+      const { data: alvo } = await supabaseService.from('products').select('id').eq('slug', filtroProduto).maybeSingle();
+      q = q.eq('product_id', (alvo as { id: string } | null)?.id ?? '00000000-0000-0000-0000-000000000000');
+    }
 
     const { data: eventos, error } = await q;
     if (error) throw new Error(error.message);
