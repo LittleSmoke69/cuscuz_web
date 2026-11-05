@@ -6,8 +6,10 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Check,
   FileText,
   Film,
+  GraduationCap,
   Link2,
   Paperclip,
   Pencil,
@@ -22,6 +24,7 @@ import {
   shellSecondaryButton,
 } from '@/lib/shellStyles';
 import { enviarArquivo, LIMITE_BYTES, tamanho } from '@/components/Academy/upload';
+import { Aviso, Esqueleto, GradeNumeros, Modal, PageHeader, Pill, Segmentado, Vazio } from '@/components/ui/painel';
 
 /**
  * Gestão do acervo — uma tela só.
@@ -85,6 +88,62 @@ const ROTULO_KIND: Record<Kind, string> = {
   text: 'texto',
 };
 
+/**
+ * Produtos como caixas de marcar, com o check visível.
+ *
+ * Eram pílulas coloridas que pareciam etiquetas de status — ninguém
+ * desconfiava que clicar nelas tirava o módulo do produto.
+ */
+function EscolhaProdutos({
+  produtos,
+  marcados,
+  onAlternar,
+  disabled = false,
+  tamanho = 'md',
+}: {
+  produtos: Produto[];
+  marcados: string[];
+  onAlternar: (slug: string) => void;
+  disabled?: boolean;
+  tamanho?: 'sm' | 'md';
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {produtos.map((p) => {
+        const on = marcados.includes(p.slug);
+        return (
+          <button
+            key={p.slug}
+            type="button"
+            role="checkbox"
+            aria-checked={on}
+            disabled={disabled}
+            onClick={() => onAlternar(p.slug)}
+            title={on ? `Aparece no ${p.name} — clique para tirar` : `Não aparece no ${p.name} — clique para incluir`}
+            className={`inline-flex items-center gap-1.5 rounded-lg border transition disabled:opacity-50 ${
+              tamanho === 'sm' ? 'px-2 py-1 text-[12.5px]' : 'px-3 py-1.5 text-[13px]'
+            } ${
+              on
+                ? 'border-cz-accent/60 bg-[var(--cz-accent-bg)] font-medium text-foreground'
+                : 'border-dashed border-[var(--input-border)] text-muted hover:text-foreground'
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border ${
+                on ? 'border-cz-accent-dark bg-cz-accent text-[#030d24]' : 'border-[var(--input-border)]'
+              }`}
+            >
+              {on && <Check size={10} strokeWidth={3.5} />}
+            </span>
+            {p.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AcademyView() {
   const [modulos, setModulos] = useState<Modulo[] | null>(null);
   const [produtos, setProdutos] = useState<Produto[]>([]);
@@ -96,6 +155,7 @@ export default function AcademyView() {
   const [progresso, setProgresso] = useState<{ id: string; pct: number } | null>(null);
   const [novoModulo, setNovoModulo] = useState('');
   const [novoProdutos, setNovoProdutos] = useState<string[]>([]);
+  const [criandoModulo, setCriandoModulo] = useState(false);
   /** Módulo cujo campo de título deve receber o cursor ao abrir. */
   const [focarTitulo, setFocarTitulo] = useState<string | null>(null);
 
@@ -217,255 +277,311 @@ export default function AcademyView() {
     return caminho;
   }
 
-  if (erro && !modulos) return <p className="text-sm text-cz-danger">{erro.msg}</p>;
-  if (!modulos) return <p className="text-sm text-muted-foreground">Carregando…</p>;
+  const cabecalho = (
+    <PageHeader
+      titulo="Academy"
+      descricao="Os cursos e aulas que aparecem dentro dos SaaS. Um acervo só: cada módulo diz em quais produtos é exibido."
+      acoes={
+        <button type="button" onClick={() => setCriandoModulo(true)} className={shellPrimaryButton}>
+          <Plus size={15} aria-hidden /> Novo módulo
+        </button>
+      }
+      ajuda={{
+        id: 'academy',
+        passos: [
+          { titulo: 'Crie um módulo', texto: 'É o capítulo do curso. Ao criar, marque em quais produtos ele aparece.' },
+          { titulo: 'Adicione aulas', texto: 'Cada aula é um vídeo enviado, um link (YouTube, Vimeo…) ou um texto. Materiais em anexo são opcionais.' },
+          {
+            titulo: 'Publique os dois',
+            texto: 'Módulo e aula têm publicação separada. O aluno só vê a aula publicada dentro de um módulo publicado.',
+          },
+          {
+            titulo: 'Grátis é vitrine',
+            texto: 'Marcar como grátis mostra o módulo também na página pública do produto, para quem ainda não tem conta.',
+          },
+        ],
+      }}
+    />
+  );
+
+  if (!modulos) {
+    return (
+      <>
+        {cabecalho}
+        {erro ? <Aviso tom="danger" titulo="Não foi possível carregar o acervo">{erro.msg}</Aviso> : <Esqueleto linhas={4} />}
+      </>
+    );
+  }
+
+  const publicados = modulos.filter((m) => m.is_published).length;
+  const totalAulas = modulos.reduce((a, m) => a + m.aulas.length, 0);
+  const aulasNoAr = modulos.reduce((a, m) => a + (m.is_published ? m.aulas.filter((x) => x.is_published).length : 0), 0);
+  const invisiveis = modulos.filter((m) => m.produtos.length === 0).length;
 
   return (
-    <div className="space-y-5">
-      {/* Fixo no topo da janela: a tela tem metros de rolagem, e um erro no
-          rodapé de um módulo lá embaixo aparecia fora do campo de visão. */}
-      {erro && (
-        <p className="sticky top-3 z-30 rounded-xl border border-cz-danger/40 bg-cz-danger/10 p-3 text-sm text-cz-danger shadow-lg backdrop-blur">
-          {erro.msg}
-        </p>
-      )}
+    <>
+      {cabecalho}
 
-      {/* ─── Novo módulo ─── */}
-      <form
-        className={`${shellPanel} space-y-3`}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!novoModulo.trim()) return;
-          void agir('novo', async () => {
-            const { id } = (await chamar('/api/admin/academy/modulos', 'POST', {
-              title: novoModulo.trim(),
-              produtos: novoProdutos,
-            })) as { id: string };
-            setNovoModulo('');
-            setNovoProdutos([]);
-            // Já abre o módulo recém-criado: o passo seguinte é sempre
-            // adicionar a primeira aula, e deixá-lo fechado escondia isso.
-            setAberto(id);
-          });
-        }}
+      <Modal
+        aberto={criandoModulo}
+        onFechar={() => setCriandoModulo(false)}
+        titulo="Novo módulo"
+        descricao="Depois de criar, ele abre para você adicionar a primeira aula."
+        travado={ocupado === 'novo'}
       >
-        <div className="min-w-[240px] flex-1">
-          <label htmlFor="novo-modulo" className={shellLabel}>Novo módulo</label>
-          <input
-            id="novo-modulo"
-            value={novoModulo}
-            onChange={(e) => setNovoModulo(e.target.value)}
-            // Sem isto, Criar com o campo vazio não fazia nada e não dizia nada.
-            required
-            minLength={2}
-            placeholder="Ex.: Primeiros passos"
-            className={shellInput}
-          />
-        </div>
-
-        {/*
-          O sistema é escolhido ANTES de criar.
-          
-          Antes o módulo nascia sem nenhum, invisível em todo lugar, e marcar
-          era um segundo passo que ninguém lembrava de fazer — o módulo ficava
-          pronto, publicado, e não aparecia em SaaS nenhum.
-        */}
-        <div>
-          <span className={shellLabel}>Aparece em</span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {produtos.map((prod) => {
-              const marcado = novoProdutos.includes(prod.slug);
-              return (
-                <button
-                  key={prod.slug}
-                  type="button"
-                  onClick={() =>
-                    setNovoProdutos((atuais) =>
-                      marcado ? atuais.filter((x) => x !== prod.slug) : [...atuais, prod.slug],
-                    )
-                  }
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
-                    marcado
-                      ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
-                      : 'bg-surface-hover text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {prod.name}
-                </button>
-              );
-            })}
-            {novoProdutos.length === 0 && (
-              <span className="text-xs text-cz-warn">
-                escolha ao menos um — sem isso o módulo não aparece para ninguém
-              </span>
-            )}
+        <form
+          className="space-y-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!novoModulo.trim()) return;
+            if (novoProdutos.length === 0) {
+              setErro({ id: 'novo', msg: 'Escolha ao menos um produto — sem isso o módulo não aparece para ninguém.' });
+              return;
+            }
+            void agir('novo', async () => {
+              const { id } = (await chamar('/api/admin/academy/modulos', 'POST', {
+                title: novoModulo.trim(),
+                produtos: novoProdutos,
+              })) as { id: string };
+              setNovoModulo('');
+              setNovoProdutos([]);
+              setCriandoModulo(false);
+              // Já abre o módulo recém-criado: o passo seguinte é sempre
+              // adicionar a primeira aula, e deixá-lo fechado escondia isso.
+              setAberto(id);
+            });
+          }}
+        >
+          <div>
+            <label htmlFor="novo-modulo" className={shellLabel}>Título do módulo</label>
+            <input
+              id="novo-modulo"
+              value={novoModulo}
+              onChange={(e) => setNovoModulo(e.target.value)}
+              // Sem isto, Criar com o campo vazio não fazia nada e não dizia nada.
+              required
+              minLength={2}
+              placeholder="Ex.: Primeiros passos"
+              className={shellInput}
+            />
           </div>
-        </div>
 
-        <button type="submit" disabled={ocupado === 'novo'} className={shellPrimaryButton}>
-          <Plus size={14} aria-hidden /> Criar
-        </button>
-      </form>
+          {/*
+            O sistema é escolhido ANTES de criar.
 
-      {modulos.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Nenhum módulo ainda. O primeiro módulo é o que dá onde pendurar as aulas.
-        </p>
-      )}
+            Antes o módulo nascia sem nenhum, invisível em todo lugar, e marcar
+            era um segundo passo que ninguém lembrava de fazer — o módulo ficava
+            pronto, publicado, e não aparecia em SaaS nenhum.
+          */}
+          <fieldset>
+            <legend className={shellLabel}>Aparece em quais produtos</legend>
+            <EscolhaProdutos
+              produtos={produtos}
+              marcados={novoProdutos}
+              onAlternar={(slug) =>
+                setNovoProdutos((atuais) => (atuais.includes(slug) ? atuais.filter((x) => x !== slug) : [...atuais, slug]))
+              }
+            />
+          </fieldset>
 
-      {/* ─── Módulos ─── */}
-      {modulos.map((m) => {
-        const expandido = aberto === m.id;
-        return (
-          <section key={m.id} className={shellPanel}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setAberto(expandido ? null : m.id)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                {expandido ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
-                <span className="truncate text-base font-semibold">{m.title}</span>
-                {/* O nome se edita no campo lá dentro, e ninguém adivinha isso
-                    olhando um título que parece só um rótulo. O lápis abre o
-                    módulo já com o campo focado. */}
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Renomear ${m.title}`}
-                  title="Renomear"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setAberto(m.id);
-                    setFocarTitulo(m.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return;
-                    e.stopPropagation();
-                    e.preventDefault();
-                    setAberto(m.id);
-                    setFocarTitulo(m.id);
-                  }}
-                  className="shrink-0 rounded p-1 text-muted-foreground transition hover:text-foreground"
+          {erro?.id === 'novo' && <Aviso tom="danger">{erro.msg}</Aviso>}
+
+          <div className="flex justify-end gap-2 border-t border-[var(--card-border)] pt-4">
+            <button type="button" onClick={() => setCriandoModulo(false)} className={shellSecondaryButton}>
+              Cancelar
+            </button>
+            <button type="submit" disabled={ocupado === 'novo'} className={shellPrimaryButton}>
+              {ocupado === 'novo' ? 'Criando…' : 'Criar módulo'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <div className="space-y-4">
+        {/* Fixo no topo da janela: a tela tem metros de rolagem, e um erro no
+            rodapé de um módulo lá embaixo aparecia fora do campo de visão. */}
+        {erro && erro.id !== 'novo' && (
+          <div className="sticky top-16 z-30">
+            <Aviso tom="danger" onFechar={() => setErro(null)} className="shadow-lg">
+              {erro.msg}
+            </Aviso>
+          </div>
+        )}
+
+        {modulos.length > 0 && (
+          <GradeNumeros
+            itens={[
+              { rotulo: 'Módulos', valor: modulos.length, detalhe: `${publicados} publicado(s)` },
+              { rotulo: 'Aulas', valor: totalAulas, detalhe: `${aulasNoAr} visíveis para alunos` },
+              { rotulo: 'Grátis na vitrine', valor: modulos.filter((m) => m.is_public && m.is_published).length, detalhe: 'na página pública' },
+              {
+                rotulo: 'Sem produto',
+                valor: invisiveis,
+                tom: invisiveis > 0 ? 'warn' : 'neutro',
+                detalhe: invisiveis > 0 ? 'não aparecem para ninguém' : 'todos visíveis',
+              },
+            ]}
+          />
+        )}
+
+        {modulos.length === 0 && (
+          <div className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)]">
+            <Vazio
+              icone={GraduationCap}
+              titulo="Nenhum módulo ainda"
+              acao={
+                <button type="button" onClick={() => setCriandoModulo(true)} className={shellPrimaryButton}>
+                  <Plus size={15} aria-hidden /> Criar o primeiro módulo
+                </button>
+              }
+            >
+              O módulo é o capítulo do curso — é nele que as aulas ficam penduradas.
+            </Vazio>
+          </div>
+        )}
+
+        {/* ─── Módulos ─── */}
+        {modulos.map((m) => {
+          const expandido = aberto === m.id;
+          const aulasPublicadas = m.aulas.filter((a) => a.is_published).length;
+          return (
+            <section
+              key={m.id}
+              className="overflow-hidden rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <button
+                  type="button"
+                  onClick={() => setAberto(expandido ? null : m.id)}
+                  aria-expanded={expandido}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 >
-                  <Pencil size={13} aria-hidden />
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {m.aulas.length} aula{m.aulas.length === 1 ? '' : 's'}
-                </span>
-                {!m.is_published && (
-                  <span className="shrink-0 rounded-full bg-surface-hover px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    rascunho
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--card-border)] text-muted">
+                    {expandido ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
                   </span>
-                )}
-              </button>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-[15.5px] font-medium">{m.title}</span>
+                      {m.is_published ? <Pill tom="ok" ponto>Publicado</Pill> : <Pill tom="neutro">Rascunho</Pill>}
+                      {m.is_public && <Pill tom="accent">Grátis</Pill>}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {m.aulas.length} aula{m.aulas.length === 1 ? '' : 's'}
+                      {m.aulas.length > 0 && ` · ${aulasPublicadas} publicada${aulasPublicadas === 1 ? '' : 's'}`}
+                      {!expandido && ' · clique para abrir'}
+                    </span>
+                  </span>
+                </button>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                {/* Em quais SaaS o módulo aparece — a pergunta central desta tela. */}
-                {produtos.map((p) => {
-                  const marcado = m.produtos.includes(p.slug);
-                  return (
-                    <button
-                      key={p.slug}
-                      type="button"
-                      disabled={ocupado === m.id}
-                      onClick={() =>
-                        void agir(m.id, async () => {
-                          const proximos = marcado
-                            ? m.produtos.filter((s) => s !== p.slug)
-                            : [...m.produtos, p.slug];
-                          await chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { produtos: proximos });
-                        })
-                      }
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
-                        marcado
-                          ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
-                          : 'bg-surface-hover text-muted-foreground hover:text-foreground'
-                      }`}
-                      title={marcado ? `Aparece no ${p.name}` : `Não aparece no ${p.name}`}
-                    >
-                      {p.name}
-                    </button>
-                  );
-                })}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {/* O nome se edita no campo lá dentro, e ninguém adivinha isso
+                      olhando um título que parece só um rótulo. O lápis abre o
+                      módulo já com o campo focado. */}
+                  <button
+                    type="button"
+                    aria-label={`Renomear ${m.title}`}
+                    title="Renomear e editar descrição"
+                    onClick={() => {
+                      setAberto(m.id);
+                      setFocarTitulo(m.id);
+                    }}
+                    className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:bg-surface-hover hover:text-foreground"
+                  >
+                    <Pencil size={14} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ocupado === m.id}
+                    onClick={() =>
+                      void agir(m.id, () =>
+                        chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_published: !m.is_published }).then(() => {}),
+                      )
+                    }
+                    // Com texto, e não só o olho: o olho do módulo e o da aula eram iguais, e
+                    // publicar o módulo achando que publicava a aula deixava a aula em rascunho.
+                    className={m.is_published ? shellSecondaryButton : shellPrimaryButton}
+                    title={m.is_published ? 'Volta o módulo inteiro para rascunho' : 'Coloca o módulo no ar'}
+                  >
+                    {m.is_published ? (
+                      <>
+                        <EyeOff size={14} aria-hidden /> Despublicar módulo
+                      </>
+                    ) : (
+                      <>
+                        <Eye size={14} aria-hidden /> Publicar módulo
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ocupado === m.id}
+                    onClick={() => {
+                      if (!window.confirm(`Apagar "${m.title}" com ${m.aulas.length} aula(s) e os arquivos? Não tem volta.`)) return;
+                      void agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'DELETE').then(() => {}));
+                    }}
+                    className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:border-cz-danger/50 hover:text-cz-danger"
+                    title="Apagar módulo"
+                    aria-label={`Apagar ${m.title}`}
+                  >
+                    <Trash2 size={14} aria-hidden />
+                  </button>
+                </div>
+              </div>
 
+              {/* Onde aparece e quem vê — a pergunta central desta tela, com rótulo.
+                  Antes eram chips soltos que pareciam etiquetas e eram botões. */}
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--card-border)] bg-[var(--shell-main)]/40 px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12.5px] text-muted">Aparece em</span>
+                  <EscolhaProdutos
+                    produtos={produtos}
+                    marcados={m.produtos}
+                    disabled={ocupado === m.id}
+                    tamanho="sm"
+                    onAlternar={(slug) =>
+                      void agir(m.id, async () => {
+                        const proximos = m.produtos.includes(slug) ? m.produtos.filter((s) => s !== slug) : [...m.produtos, slug];
+                        await chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { produtos: proximos });
+                      })
+                    }
+                  />
+                </div>
                 {/* Grátis é decisão SEPARADA de publicado: um módulo pode
                     estar no ar para os alunos e não na vitrine pública. */}
-                <button
-                  type="button"
-                  disabled={ocupado === m.id}
-                  onClick={() =>
-                    void agir(m.id, () =>
-                      chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_public: !m.is_public }).then(() => {}),
-                    )
-                  }
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
-                    m.is_public
-                      ? 'bg-[var(--cz-accent-bg)] text-cz-accent-text dark:text-cz-accent'
-                      : 'bg-surface-hover text-muted-foreground hover:text-foreground'
-                  }`}
-                  title={
-                    m.is_public
-                      ? 'Aparece na landing do produto, sem conta'
-                      : 'Só para quem tem conta — clique para liberar na landing'
-                  }
-                >
-                  grátis
-                </button>
-
-                <button
-                  type="button"
-                  disabled={ocupado === m.id}
-                  onClick={() =>
-                    void agir(m.id, () =>
-                      chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_published: !m.is_published }).then(() => {}),
-                    )
-                  }
-                  // Com texto, e não só o olho: o olho do módulo e o da aula eram iguais, e
-                  // publicar o módulo achando que publicava a aula deixava a aula em rascunho.
-                  className={m.is_published ? shellSecondaryButton : shellPrimaryButton}
-                  title={m.is_published ? 'Clique para voltar o módulo a rascunho' : 'O módulo está em rascunho'}
-                >
-                  {m.is_published ? (
-                    <>
-                      <Eye size={14} className="text-cz-ok" aria-hidden /> Módulo publicado
-                    </>
-                  ) : (
-                    <>
-                      <EyeOff size={14} aria-hidden /> Publicar módulo
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={ocupado === m.id}
-                  onClick={() => {
-                    if (!window.confirm(`Apagar "${m.title}" com ${m.aulas.length} aula(s) e os arquivos? Não tem volta.`)) return;
-                    void agir(m.id, () => chamar(`/api/admin/academy/modulos/${m.id}`, 'DELETE').then(() => {}));
-                  }}
-                  className="rounded-lg border border-[var(--card-border)] p-2 text-muted-foreground transition hover:border-cz-danger/50 hover:text-cz-danger"
-                  title="Apagar módulo"
-                >
-                  <Trash2 size={14} aria-hidden />
-                </button>
+                <div className="flex items-center gap-2">
+                  <span className="text-[12.5px] text-muted">Quem vê</span>
+                  <Segmentado
+                    rotulo={`Quem vê ${m.title}`}
+                    tamanho="sm"
+                    valor={m.is_public ? 'publico' : 'alunos'}
+                    onChange={(v) => {
+                      if ((v === 'publico') === m.is_public) return;
+                      void agir(m.id, () =>
+                        chamar(`/api/admin/academy/modulos/${m.id}`, 'PUT', { is_public: v === 'publico' }).then(() => {}),
+                      );
+                    }}
+                    opcoes={[
+                      { valor: 'alunos', rotulo: 'Só quem tem conta' },
+                      { valor: 'publico', rotulo: 'Grátis, na vitrine', title: 'Também aparece na página pública do produto, sem login' },
+                    ]}
+                  />
+                </div>
               </div>
-            </div>
 
-            {m.produtos.length === 0 && (
-              <p className="mt-2 text-xs text-cz-warn">
-                Sem sistema marcado: este módulo não aparece para nenhum aluno.
-              </p>
-            )}
+              {m.produtos.length === 0 && (
+                <div className="border-t border-[var(--card-border)] px-5 py-2.5 text-xs text-cz-warn">
+                  Nenhum produto marcado: este módulo não aparece para nenhum aluno.
+                </div>
+              )}
 
-            {m.is_public && !m.is_published && (
-              <p className="mt-2 text-xs text-cz-warn">
-                Marcado como grátis, mas ainda em rascunho — a landing só mostra módulo publicado.
-              </p>
-            )}
+              {m.is_public && !m.is_published && (
+                <div className="border-t border-[var(--card-border)] px-5 py-2.5 text-xs text-cz-warn">
+                  Marcado como grátis, mas ainda em rascunho — a vitrine só mostra módulo publicado.
+                </div>
+              )}
 
             {expandido && (
-              <div className="mt-4 space-y-4 border-t border-[var(--card-border)] pt-4">
+              <div className="space-y-4 border-t border-[var(--card-border)] px-5 py-5">
                 {/*
                   O erro repetido aqui dentro não é redundância: o aviso do
                   topo some do campo de visão quando se está trabalhando num
@@ -579,10 +695,11 @@ export default function AcademyView() {
                 </div>
               </div>
             )}
-          </section>
-        );
-      })}
-    </div>
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

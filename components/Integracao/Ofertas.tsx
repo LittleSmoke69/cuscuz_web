@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
-import { shellInput } from '@/lib/shellStyles';
+import { Plus, RefreshCw, Tags } from 'lucide-react';
+import { shellInput, shellPrimaryButton } from '@/lib/shellStyles';
 import NovaOferta from '@/components/Integracao/NovaOferta';
+import { Aviso, Esqueleto, Modal, Pill, Secao, Segmentado, Vazio, haQuanto, tabela } from '@/components/ui/painel';
 
 /**
  * O que cada oferta do gateway VENDE.
@@ -43,8 +44,7 @@ interface Produto {
   planos: Plano[];
 }
 
-const quando = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
+type Filtro = 'todas' | 'pendentes';
 
 export default function Ofertas() {
   const [ofertas, setOfertas] = useState<Oferta[] | null>(null);
@@ -53,22 +53,28 @@ export default function Ofertas() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
+  const [criando, setCriando] = useState(false);
+  const [filtro, setFiltro] = useState<Filtro>('todas');
 
   const carregar = useCallback(async () => {
-    const res = await fetch('/api/admin/integracao/ofertas');
-    const json = (await res.json()) as {
-      ok: boolean;
-      data?: { ofertas: Oferta[]; produtos: Produto[]; gateways: { slug: string; name: string }[] };
-      error?: string;
-    };
-    if (!json.ok || !json.data) {
-      setErro(json.error || 'Falha ao carregar as ofertas');
-      return;
+    try {
+      const res = await fetch('/api/admin/integracao/ofertas');
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { ofertas: Oferta[]; produtos: Produto[]; gateways: { slug: string; name: string }[] };
+        error?: string;
+      };
+      if (!json.ok || !json.data) {
+        setErro(json.error || 'Falha ao carregar as ofertas');
+        return;
+      }
+      setOfertas(json.data.ofertas);
+      setProdutos(json.data.produtos);
+      setGateways(json.data.gateways);
+      setErro(null);
+    } catch {
+      setErro('Não foi possível falar com o servidor.');
     }
-    setOfertas(json.data.ofertas);
-    setProdutos(json.data.produtos);
-    setGateways(json.data.gateways);
-    setErro(null);
   }, []);
 
   useEffect(() => {
@@ -87,7 +93,7 @@ export default function Ofertas() {
       const json = (await res.json()) as { ok: boolean; error?: string; data?: { eventos_atribuidos?: number } };
       if (!json.ok) throw new Error(json.error || 'Falha ao salvar');
       if (campo === 'produto' && json.data?.eventos_atribuidos) {
-        setAviso(`${json.data.eventos_atribuidos} venda(s) dessa oferta que estavam sem dono foram atribuídas`);
+        setAviso(`${json.data.eventos_atribuidos} venda(s) dessa oferta que estavam sem dono foram atribuídas.`);
       }
       await carregar();
     } catch (e) {
@@ -99,139 +105,183 @@ export default function Ofertas() {
   }
 
   if (!ofertas) {
-    return (
-      <section className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
-        <h2 className="text-xl font-semibold">Ofertas</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{erro ?? 'Carregando…'}</p>
-      </section>
-    );
+    return erro ? <Aviso tom="danger">{erro}</Aviso> : <Esqueleto linhas={4} />;
   }
 
-  const semPlano = ofertas.filter((o) => o.produto && !o.plan_code).length;
+  // Pendente = não sabe a quem entregar, ou entrega sem liberar o plano.
+  const pendente = (o: Oferta) => {
+    if (!o.produto) return true;
+    const p = produtos.find((x) => x.slug === o.produto);
+    return !o.plan_code && (p?.planos.length ?? 0) > 0;
+  };
+  const semDono = ofertas.filter((o) => !o.produto).length;
+  const semPlano = ofertas.filter((o) => o.produto && pendente(o)).length;
+  const visiveis = filtro === 'pendentes' ? ofertas.filter(pendente) : ofertas;
 
   return (
-    <section className="rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_1px_2px_rgba(3,13,36,0.06)] dark:shadow-none">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">Ofertas</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            O que cada oferta vende. Sem plano, a compra cria a conta e não libera a cota.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <NovaOferta
-            gateways={gateways}
-            produtos={produtos}
-            onCriada={(m) => { setAviso(m); void carregar(); }}
-          />
-          <button
-            type="button"
-            onClick={() => void carregar()}
-            className="flex items-center gap-2 rounded-lg border border-[var(--card-border)] px-3 py-2 text-sm transition hover:bg-surface-hover"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden /> Atualizar
-          </button>
-        </div>
-      </div>
+    <>
+      <Secao
+        titulo="Ofertas"
+        descricao="Cada oferta do gateway precisa dizer qual produto vende e qual plano libera. É assim que uma compra vira acesso."
+        corpo=""
+        acoes={
+          <>
+            <Segmentado
+              rotulo="Filtrar ofertas"
+              tamanho="sm"
+              valor={filtro}
+              onChange={setFiltro}
+              opcoes={[
+                { valor: 'todas', rotulo: 'Todas', contagem: ofertas.length },
+                { valor: 'pendentes', rotulo: 'Pendentes', contagem: semDono + semPlano },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={() => void carregar()}
+              aria-label="Atualizar ofertas"
+              title="Atualizar"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--card-border)] text-muted transition hover:bg-surface-hover hover:text-foreground"
+            >
+              <RefreshCw size={15} />
+            </button>
+            <button type="button" onClick={() => setCriando(true)} className={shellPrimaryButton}>
+              <Plus size={14} aria-hidden /> Nova oferta
+            </button>
+          </>
+        }
+      >
+        {(aviso || erro || semPlano > 0) && (
+          <div className="space-y-2 border-b border-[var(--card-border)] px-5 py-4">
+            {aviso && <Aviso tom="ok" onFechar={() => setAviso(null)}>{aviso}</Aviso>}
+            {erro && <Aviso tom="danger" onFechar={() => setErro(null)}>{erro}</Aviso>}
+            {semPlano > 0 && (
+              <Aviso tom="warn" titulo={`${semPlano} oferta(s) com produto e sem plano`}>
+                A próxima compra dessas ofertas vai criar a conta e parar antes de liberar o que foi comprado.
+              </Aviso>
+            )}
+          </div>
+        )}
 
-      {aviso && <p className="mb-3 rounded-lg border border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)] p-3 text-sm">{aviso}</p>}
-      {erro && <p className="mb-3 text-sm text-cz-danger">{erro}</p>}
-
-      {semPlano > 0 && (
-        <p className="mb-3 rounded-lg border border-[var(--cz-accent-border)] bg-[var(--cz-accent-bg)] p-3 text-sm">
-          {semPlano} oferta(s) com produto e <strong>sem plano</strong>. A próxima compra vai criar a
-          conta e parar antes da cota.
-        </p>
-      )}
-
-      {ofertas.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Nenhuma oferta ainda. Elas aparecem sozinhas quando o primeiro evento de cada uma chega.
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="border-b border-[var(--card-border)] text-xs uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="px-3 py-3">Oferta</th>
-                <th className="px-3 py-3">Gateway</th>
-                <th className="px-3 py-3">Produto</th>
-                <th className="px-3 py-3">Plano que vende</th>
-                <th className="px-3 py-3">Eventos</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--card-border)]">
-              {ofertas.map((o) => {
-                const produto = produtos.find((p) => p.slug === o.produto);
-                return (
-                  <tr key={o.id} className={salvando === o.id ? 'opacity-60' : undefined}>
-                    <td className="px-3 py-3">
-                      <code className="text-xs">{o.external_offer_id ?? '—'}</code>
-                      <input
-                        key={`${o.id}:${o.label ?? ''}`}
-                        defaultValue={o.label ?? ''}
-                        placeholder="dar um nome"
-                        aria-label={`Nome da oferta ${o.external_offer_id ?? o.id}`}
-                        onBlur={(e) => {
-                          if (e.target.value.trim() !== (o.label ?? '')) void salvar(o.id, 'label', e.target.value.trim());
-                        }}
-                        className="mt-1 block w-full bg-transparent text-xs text-muted-foreground placeholder:text-muted-foreground/60 focus:outline-none"
-                      />
-                    </td>
-                    <td className="px-3 py-3 text-xs text-muted-foreground">{o.gateway_nome}</td>
-                    <td className="px-3 py-3">
-                      <select
-                        value={o.produto ?? ''}
-                        disabled={salvando === o.id}
-                        onChange={(e) => void salvar(o.id, 'produto', e.target.value)}
-                        aria-label={`Produto da oferta ${o.external_offer_id ?? o.id}`}
-                        className={`${shellInput} py-1.5 text-xs`}
-                      >
-                        <option value="">sem dono</option>
-                        {produtos.map((p) => (
-                          <option key={p.slug} value={p.slug}>{p.name}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-3 py-3">
-                      {!produto ? (
-                        <span className="text-xs text-muted-foreground">escolha o produto</span>
-                      ) : produto.planos.length === 0 ? (
-                        /* O espelho de planos vem do handshake: vazio aqui
-                           significa que o produto não declarou nenhum, e não
-                           que esta oferta não vende plano. */
-                        <span className="text-xs text-muted-foreground">
-                          produto sem planos declarados
+        {ofertas.length === 0 ? (
+          <Vazio icone={Tags} titulo="Nenhuma oferta ainda">
+            Elas aparecem sozinhas quando a primeira venda de cada uma chega. Para preparar um produto antes da
+            primeira venda, use “Nova oferta”.
+          </Vazio>
+        ) : visiveis.length === 0 ? (
+          <Vazio titulo="Nenhuma oferta pendente" compacto>
+            Todas sabem qual produto vendem e qual plano liberam.
+          </Vazio>
+        ) : (
+          <div className={tabela.wrap}>
+            <table className={`${tabela.table} min-w-[820px]`}>
+              <thead className={tabela.thead}>
+                <tr>
+                  <th className={tabela.th}>Oferta</th>
+                  <th className={tabela.th}>Vende o produto</th>
+                  <th className={tabela.th}>Libera o plano</th>
+                  <th className={`${tabela.th} text-right`}>Vendas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiveis.map((o) => {
+                  const produto = produtos.find((p) => p.slug === o.produto);
+                  const faltaPlano = produto && !o.plan_code && produto.planos.length > 0;
+                  return (
+                    <tr key={o.id} className={`${tabela.tr} ${salvando === o.id ? 'opacity-60' : ''}`}>
+                      <td className={tabela.td}>
+                        <input
+                          key={`${o.id}:${o.label ?? ''}`}
+                          defaultValue={o.label ?? ''}
+                          placeholder="Dar um nome…"
+                          aria-label={`Nome da oferta ${o.external_offer_id ?? o.id}`}
+                          title="Clique para dar um nome que facilite reconhecer a oferta"
+                          onBlur={(e) => {
+                            if (e.target.value.trim() !== (o.label ?? '')) void salvar(o.id, 'label', e.target.value.trim());
+                          }}
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                          className="-mx-1.5 block w-full rounded-md bg-transparent px-1.5 py-0.5 text-[13.5px] font-medium placeholder:font-normal placeholder:text-muted-foreground/70 hover:bg-surface-hover focus:bg-[var(--input-bg)] focus:outline-none focus:ring-2 focus:ring-[var(--cz-accent-bg-hover)]"
+                        />
+                        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <code>{o.external_offer_id ?? '—'}</code> · {o.gateway_nome}
                         </span>
-                      ) : (
+                      </td>
+                      <td className={tabela.td}>
                         <select
-                          value={o.plan_code ?? ''}
+                          value={o.produto ?? ''}
                           disabled={salvando === o.id}
-                          onChange={(e) => void salvar(o.id, 'plan_code', e.target.value)}
-                          aria-label={`Plano da oferta ${o.external_offer_id ?? o.id}`}
-                          className={`${shellInput} py-1.5 text-xs`}
+                          onChange={(e) => void salvar(o.id, 'produto', e.target.value)}
+                          aria-label={`Produto da oferta ${o.external_offer_id ?? o.id}`}
+                          className={`${shellInput} py-1.5 text-[13px] ${!o.produto ? 'border-[var(--cz-accent-border)]' : ''}`}
                         >
-                          <option value="">nenhum</option>
-                          {produto.planos.map((pl) => (
-                            <option key={pl.code} value={pl.code}>
-                              {pl.name}
-                              {pl.extras != null ? ` (+${pl.extras})` : ''}
+                          <option value="">⚠ sem dono — escolha</option>
+                          {produtos.map((p) => (
+                            <option key={p.slug} value={p.slug}>
+                              {p.name}
                             </option>
                           ))}
                         </select>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-xs text-muted-foreground">
-                      {o.total_eventos}
-                      <span className="block">{quando(o.ultimo_evento_em)}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+                      </td>
+                      <td className={tabela.td}>
+                        {!produto ? (
+                          <span className="text-xs text-muted-foreground">escolha o produto primeiro</span>
+                        ) : produto.planos.length === 0 ? (
+                          /* O espelho de planos vem do handshake: vazio aqui
+                             significa que o produto não declarou nenhum, e não
+                             que esta oferta não vende plano. */
+                          <span className="text-xs text-muted-foreground" title="Rode “Verificar” em Produtos para trazer os planos">
+                            o produto não declarou planos
+                          </span>
+                        ) : (
+                          <select
+                            value={o.plan_code ?? ''}
+                            disabled={salvando === o.id}
+                            onChange={(e) => void salvar(o.id, 'plan_code', e.target.value)}
+                            aria-label={`Plano da oferta ${o.external_offer_id ?? o.id}`}
+                            className={`${shellInput} py-1.5 text-[13px] ${faltaPlano ? 'border-[var(--cz-accent-border)]' : ''}`}
+                          >
+                            <option value="">⚠ nenhum — só cria a conta</option>
+                            {produto.planos.map((pl) => (
+                              <option key={pl.code} value={pl.code}>
+                                {pl.name}
+                                {pl.extras != null ? ` (+${pl.extras})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      <td className={`${tabela.td} whitespace-nowrap text-right`}>
+                        <span className="tabular-nums">{o.total_eventos.toLocaleString('pt-BR')}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {o.ultimo_evento_em ? `última ${haQuanto(o.ultimo_evento_em)}` : <Pill tom="neutro">sem vendas ainda</Pill>}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Secao>
+
+      <Modal
+        aberto={criando}
+        onFechar={() => setCriando(false)}
+        titulo="Nova oferta"
+        descricao="Cadastre antes da primeira venda e ela já chega com dono — e se já houver vendas dela sem dono, elas são atribuídas na hora."
+      >
+        <NovaOferta
+          gateways={gateways}
+          produtos={produtos}
+          onCancelar={() => setCriando(false)}
+          onCriada={(m) => {
+            setCriando(false);
+            setAviso(m);
+            void carregar();
+          }}
+        />
+      </Modal>
+    </>
   );
 }

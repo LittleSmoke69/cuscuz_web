@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { shellInput, shellLabel, shellPanel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
+import { shellInput, shellLabel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
+import { Aviso } from '@/components/ui/painel';
 
 /**
  * Cadastro de produto pela tela — o que antes era uma migration.
@@ -12,6 +12,8 @@ import { shellInput, shellLabel, shellPanel, shellPrimaryButton, shellSecondaryB
  * handshake. Entrega (`delivery_mode`) e e-mail (`email_mode`) nascem
  * desligados: ligar é uma decisão separada, depois de conferir a integração e
  * mapear as ofertas em Integração.
+ *
+ * Vive dentro de um modal (ProdutosView); aqui é só o formulário.
  */
 
 interface Gateway {
@@ -33,11 +35,12 @@ interface Resposta {
 export default function NovoProduto({
   gateways,
   onCriado,
+  onCancelar,
 }: {
   gateways: Gateway[];
   onCriado: (mensagem: string) => void;
+  onCancelar: () => void;
 }) {
-  const [aberto, setAberto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -54,6 +57,10 @@ export default function NovoProduto({
 
   async function criar(e: React.FormEvent) {
     e.preventDefault();
+    if (escolhidos.length === 0) {
+      setErro('Marque ao menos um gateway — sem ele, nenhuma venda chega a este produto.');
+      return;
+    }
     setEnviando(true);
     setErro(null);
     try {
@@ -75,13 +82,11 @@ export default function NovoProduto({
       const d = json.data;
       const partes = [`${nome} criado`];
       if (d.provisionamento?.templates_criados) partes.push(`${d.provisionamento.templates_criados} templates de e-mail`);
-      if (d.handshake?.ok) partes.push('conector respondeu ao handshake');
-      else if (d.credencial) partes.push(`handshake falhou (${d.handshake?.erro ?? 'sem resposta'}) — use Verificar depois`);
+      if (d.handshake?.ok) partes.push('o produto respondeu à verificação');
+      else if (d.credencial) partes.push(`a verificação falhou (${d.handshake?.erro ?? 'sem resposta'}) — tente “Verificar” depois`);
       else partes.push('falta cadastrar a chave de API para integrar');
 
-      setNome(''); setBaseUrl(''); setChave(''); setCor(''); setDias('30'); setEscolhidos(['cakto']);
-      setAberto(false);
-      onCriado(partes.join(' · '));
+      onCriado(`${partes.join(' · ')}.`);
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Falha ao criar o produto');
     } finally {
@@ -89,18 +94,8 @@ export default function NovoProduto({
     }
   }
 
-  if (!aberto) {
-    return (
-      <button type="button" onClick={() => setAberto(true)} className={shellPrimaryButton}>
-        <Plus size={15} aria-hidden /> Novo produto
-      </button>
-    );
-  }
-
   return (
-    <form onSubmit={criar} className={`${shellPanel} space-y-4`}>
-      <h2 className="text-base font-semibold">Novo produto</h2>
-
+    <form onSubmit={criar} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="np-nome" className={shellLabel}>Nome</label>
@@ -114,52 +109,63 @@ export default function NovoProduto({
         </div>
       </div>
 
-      <div>
-        <span className={shellLabel}>Gateways que vendem este produto</span>
-        <div className="flex flex-wrap gap-3">
-          {gateways.map((g) => (
-            <label key={g.slug} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={escolhidos.includes(g.slug)} onChange={() => alternar(g.slug)} />
-              {g.name}
-            </label>
-          ))}
+      <fieldset>
+        <legend className={shellLabel}>Gateways que vendem este produto</legend>
+        <div className="flex flex-wrap gap-2">
+          {gateways.map((g) => {
+            const marcado = escolhidos.includes(g.slug);
+            return (
+              <label
+                key={g.slug}
+                className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
+                  marcado ? 'border-cz-accent bg-[var(--cz-accent-bg)]' : 'border-[var(--card-border)] hover:bg-surface-hover'
+                }`}
+              >
+                <input type="checkbox" checked={marcado} onChange={() => alternar(g.slug)} className="accent-[var(--cz-accent-dark)]" />
+                {g.name}
+              </label>
+            );
+          })}
         </div>
-      </div>
+      </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
           <label htmlFor="np-dias" className={shellLabel}>Dias por período</label>
           <input id="np-dias" type="number" min={1} max={3650} value={dias}
             onChange={(e) => setDias(e.target.value)} className={shellInput} />
+          <p className="mt-1 text-xs text-muted-foreground">Quanto dura um plano comprado, se a oferta não disser.</p>
         </div>
         <div>
-          <label htmlFor="np-cor" className={shellLabel}>Cor da marca (e-mail)</label>
+          <label htmlFor="np-cor" className={shellLabel}>Cor da marca</label>
           <div className="flex gap-2">
-            <input aria-label="Escolher cor" type="color" value={cor || '#10b981'}
-              onChange={(e) => setCor(e.target.value)} className="h-10 w-12 rounded-lg border border-[var(--input-border)]" />
+            <input aria-label="Escolher cor" type="color" value={cor || '#0b1c42'}
+              onChange={(e) => setCor(e.target.value)} className="h-[42px] w-12 shrink-0 cursor-pointer rounded-xl border border-[var(--input-border)] bg-transparent" />
             <input id="np-cor" value={cor} onChange={(e) => setCor(e.target.value)}
               placeholder="#0769FE" pattern="#[0-9a-fA-F]{6}" className={shellInput} />
           </div>
+          <p className="mt-1 text-xs text-muted-foreground">Usada nos e-mails do produto.</p>
         </div>
         <div>
-          <label htmlFor="np-chave" className={shellLabel}>Chave de API (CUSCUZ_API_KEY)</label>
+          <label htmlFor="np-chave" className={shellLabel}>Chave de API</label>
           <input id="np-chave" type="password" autoComplete="off" minLength={8} value={chave}
             onChange={(e) => setChave(e.target.value)} placeholder="opcional agora" className={shellInput} />
+          <p className="mt-1 text-xs text-muted-foreground">A <code>CUSCUZ_API_KEY</code> do produto.</p>
         </div>
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        Entrega e e-mail nascem desligados. Com a chave, o Cuscuz já pergunta ao produto o que ele sabe
-        fazer. Sem ela, cadastre depois em “Editar”.
-      </p>
+      <Aviso tom="info">
+        Com a chave, o Cuscuz já pergunta ao produto o que ele sabe fazer. Sem ela, o produto fica
+        cadastrado e a chave entra depois, em “Editar”.
+      </Aviso>
 
-      {erro && <p className="text-sm text-cz-danger">{erro}</p>}
+      {erro && <Aviso tom="danger">{erro}</Aviso>}
 
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2 border-t border-[var(--card-border)] pt-4">
+        <button type="button" onClick={onCancelar} className={shellSecondaryButton}>Cancelar</button>
         <button type="submit" disabled={enviando} className={shellPrimaryButton}>
           {enviando ? 'Criando…' : 'Criar produto'}
         </button>
-        <button type="button" onClick={() => setAberto(false)} className={shellSecondaryButton}>Cancelar</button>
       </div>
     </form>
   );

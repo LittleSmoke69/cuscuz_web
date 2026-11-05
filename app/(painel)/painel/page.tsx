@@ -1,18 +1,14 @@
 import ResumoView from '@/components/Resumo/ResumoView';
-import { shellPageSubtitle, shellPageTitle } from '@/lib/shellStyles';
 
 export const metadata = { title: 'Visão geral' };
 
+/*
+ * Mais largo que as outras telas (max-w-5xl): a visão geral é uma grade de
+ * quatro colunas e, apertada, os gráficos perdem a leitura dia a dia.
+ */
 export default function PainelPage() {
   return (
-    <div className="mx-auto max-w-5xl px-6 py-10">
-      <header className="mb-8">
-        <h1 className={shellPageTitle}>Visão geral</h1>
-        <p className={shellPageSubtitle}>
-          <span>Cuscuz Com Marketing</span>
-        </p>
-      </header>
-
+    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       <ResumoView />
     </div>
   );

@@ -66,3 +66,12 @@ export const shellModalBackdrop = 'fixed inset-0 z-[100] flex bg-[#030d24]/70 ba
 
 export const shellModalPanel =
   'rounded-[14px] border border-[var(--card-border)] bg-[var(--card-bg)] shadow-[0_24px_60px_-20px_rgba(3,13,36,0.55)]';
+
+/** Contêiner padrão das telas do painel. */
+export const shellPage = 'mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8';
+
+/** Para telas de formulário, onde linha longa cansa a leitura. */
+export const shellPageNarrow = 'mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8';
+
+/** E-mails: o editor de template precisa de largura para lista + editor + prévia. */
+export const shellPageWide = 'mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8';

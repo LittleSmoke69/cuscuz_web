@@ -9,6 +9,7 @@ import {
   shellPrimaryButton,
   shellSecondaryButton,
 } from '@/lib/shellStyles';
+import { Esqueleto, PageHeader, Pill } from '@/components/ui/painel';
 
 interface Me {
   user: { id: string; email: string; full_name: string | null; role: string; totp_enabled: boolean };
@@ -110,9 +111,22 @@ export default function PerfilView() {
     }
   }
 
-  if (!me) return <p className="text-sm text-muted-foreground">Carregando…</p>;
+  const cabecalho = (
+    <PageHeader titulo="Perfil e segurança" descricao="Sua conta no painel e como ela é protegida." />
+  );
+
+  if (!me) {
+    return (
+      <>
+        {cabecalho}
+        <Esqueleto linhas={2} />
+      </>
+    );
+  }
 
   return (
+    <>
+    {cabecalho}
     <div className="space-y-6">
       <section className={shellPanel}>
         <h2 className="text-sm font-semibold">Conta</h2>
@@ -142,11 +156,12 @@ export default function PerfilView() {
                 <ShieldOff size={16} className="text-muted-foreground" aria-hidden />
               )}
               Verificação em duas etapas
+              {me.totp_enabled ? <Pill tom="ok" ponto>Ativa</Pill> : <Pill tom="warn" ponto>Desligada</Pill>}
             </h2>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
               {me.totp_enabled
                 ? 'Ativa. O login pede um código do seu aplicativo depois da senha.'
-                : 'Opcional por enquanto. Sem ela, a senha é o único fator que protege um painel que guarda as credenciais dos três SaaS.'}
+                : 'Opcional por enquanto. Sem ela, a senha é o único fator que protege um painel que guarda as credenciais de todos os SaaS.'}
             </p>
           </div>
 
@@ -177,9 +192,11 @@ export default function PerfilView() {
 
         {etapa === 'cadastrando' && enroll && (
           <div className="mt-6 space-y-4 border-t border-[var(--card-border)] pt-6">
-            <p className="text-sm text-muted">
-              Leia o QR no aplicativo de autenticação e confirme com o código gerado.
-            </p>
+            <ol className="space-y-1 text-sm text-muted">
+              <li><strong className="text-foreground">1.</strong> Abra um aplicativo de autenticação (Google Authenticator, Authy, 1Password…).</li>
+              <li><strong className="text-foreground">2.</strong> Leia o QR abaixo — ou digite a chave, se preferir.</li>
+              <li><strong className="text-foreground">3.</strong> Digite o código de 6 dígitos que o aplicativo mostrar.</li>
+            </ol>
 
             <div
               className="w-44 rounded-lg bg-white p-3 [&_svg]:h-full [&_svg]:w-full"
@@ -300,5 +317,6 @@ export default function PerfilView() {
         )}
       </section>
     </div>
+    </>
   );
 }

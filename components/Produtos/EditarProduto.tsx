@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { shellInput, shellLabel, shellPrimaryButton, shellSecondaryButton } from '@/lib/shellStyles';
+import { Aviso, Interruptor } from '@/components/ui/painel';
 
 /**
  * Edição de um produto já cadastrado: endereço, nome, gateways, cor, ativo e
@@ -78,7 +79,11 @@ export default function EditarProduto({
           value: chave,
         });
       }
-      onSalvo(chave ? `${nome} atualizado e chave gravada — use Verificar` : `${nome} atualizado`);
+      onSalvo(
+        chave
+          ? `${nome} atualizado e chave gravada. Clique em Verificar para testar a conexão.`
+          : `${nome} atualizado.`,
+      );
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Falha ao salvar');
     } finally {
@@ -86,8 +91,10 @@ export default function EditarProduto({
     }
   }
 
+  const corValida = /^#[0-9a-f]{6}$/i.test(cor);
+
   return (
-    <form onSubmit={salvar} className="mt-4 space-y-4 border-t border-[var(--card-border)] pt-4">
+    <form onSubmit={salvar} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor={`ed-nome-${produto.slug}`} className={shellLabel}>Nome</label>
@@ -101,45 +108,67 @@ export default function EditarProduto({
         </div>
       </div>
 
-      <div>
-        <span className={shellLabel}>Gateways</span>
-        <div className="flex flex-wrap gap-3">
-          {gateways.map((g) => (
-            <label key={g.slug} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={escolhidos.includes(g.slug)} onChange={() => alternar(g.slug)} />
-              {g.name}
-            </label>
-          ))}
+      <fieldset>
+        <legend className={shellLabel}>Gateways que vendem este produto</legend>
+        <div className="flex flex-wrap gap-2">
+          {gateways.map((g) => {
+            const marcado = escolhidos.includes(g.slug);
+            return (
+              <label
+                key={g.slug}
+                className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
+                  marcado ? 'border-cz-accent bg-[var(--cz-accent-bg)]' : 'border-[var(--card-border)] hover:bg-surface-hover'
+                }`}
+              >
+                <input type="checkbox" checked={marcado} onChange={() => alternar(g.slug)} className="accent-[var(--cz-accent-dark)]" />
+                {g.name}
+              </label>
+            );
+          })}
         </div>
-      </div>
+      </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor={`ed-cor-${produto.slug}`} className={shellLabel}>Cor da marca</label>
-          <input id={`ed-cor-${produto.slug}`} value={cor} onChange={(e) => setCor(e.target.value)}
-            placeholder="#0769FE" pattern="#[0-9a-fA-F]{6}" className={shellInput} />
+          <div className="flex gap-2">
+            <input aria-label="Escolher cor" type="color" value={corValida ? cor : '#0b1c42'}
+              onChange={(e) => setCor(e.target.value)} className="h-[42px] w-12 shrink-0 cursor-pointer rounded-xl border border-[var(--input-border)] bg-transparent" />
+            <input id={`ed-cor-${produto.slug}`} value={cor} onChange={(e) => setCor(e.target.value)}
+              placeholder="#0769FE" pattern="#[0-9a-fA-F]{6}" className={shellInput} />
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">Usada nos e-mails enviados em nome do produto.</p>
         </div>
         <div>
-          <label htmlFor={`ed-chave-${produto.slug}`} className={shellLabel}>
-            Chave de API {produto.integracao.tem_credencial ? '(já cadastrada — preencha para trocar)' : '(não cadastrada)'}
-          </label>
+          <label htmlFor={`ed-chave-${produto.slug}`} className={shellLabel}>Chave de API</label>
           <input id={`ed-chave-${produto.slug}`} type="password" autoComplete="off" minLength={8} value={chave}
+            placeholder={produto.integracao.tem_credencial ? '•••••••• (cadastrada)' : 'cole a CUSCUZ_API_KEY'}
             onChange={(e) => setChave(e.target.value)} className={shellInput} />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {produto.integracao.tem_credencial
+              ? 'Em branco mantém a atual. Uma nova substitui a anterior, que ainda vale por 24 h.'
+              : 'Sem ela o Cuscuz não consegue falar com o produto.'}
+          </p>
         </div>
       </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />
-        Produto ativo (aparece em Ofertas e na Central de E-mail)
-      </label>
+      <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--card-border)] px-4 py-3">
+        <div>
+          <p className="text-sm font-medium">Produto ativo</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Desligado, some de Ofertas, E-mails e da Visão geral. O histórico continua guardado.
+          </p>
+        </div>
+        <Interruptor ligado={ativo} onChange={setAtivo} rotulo="Produto ativo" />
+      </div>
 
-      {erro && <p className="text-sm text-cz-danger">{erro}</p>}
+      {erro && <Aviso tom="danger">{erro}</Aviso>}
 
-      <div className="flex gap-2">
-        <button type="submit" disabled={salvando} className={shellPrimaryButton}>
-          {salvando ? 'Salvando…' : 'Salvar'}
-        </button>
+      <div className="flex justify-end gap-2 border-t border-[var(--card-border)] pt-4">
         <button type="button" onClick={onFechar} className={shellSecondaryButton}>Cancelar</button>
+        <button type="submit" disabled={salvando} className={shellPrimaryButton}>
+          {salvando ? 'Salvando…' : 'Salvar alterações'}
+        </button>
       </div>
     </form>
   );
