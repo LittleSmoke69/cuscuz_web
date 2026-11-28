@@ -42,6 +42,12 @@ const OPTIONAL = [
   'APP_URL',
   'CRON_SECRET',
   /*
+   * Chave privada Ed25519 (PKCS#8, PEM ou DER em base64) que assina a licença
+   * dos apps desktop hospedados (WaDefender). A pública vai embutida no app.
+   * Ausente = o login desses apps responde 503; nada mais é afetado.
+   */
+  'DESKTOP_LICENSE_PRIVATE_KEY',
+  /*
    * UM token para TODOS os gateways.
    *
    * Um segredo por gateway seria trabalho repetido a cada integração nova — e

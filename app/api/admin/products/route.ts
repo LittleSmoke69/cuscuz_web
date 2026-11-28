@@ -8,6 +8,8 @@ import { vaultQuery } from '@/lib/vault/pg';
 import { setCredential } from '@/lib/vault/credentials';
 import { executarHandshake, type ResultadoHandshake } from '@/lib/connector/handshake';
 import { invalidarProdutos } from '@/lib/ingest/rotear-evento';
+import { licenseConfigured } from '@/lib/hosted/license';
+import { idsHospedados } from '@/lib/hosted/produtos';
 
 export const runtime = 'nodejs';
 
@@ -72,6 +74,7 @@ export async function GET(req: NextRequest) {
     // Quais produtos têm credencial viva no cofre. Uma consulta para todos, em
     // vez de uma por produto.
     const comCredencial = new Set(await produtosComCredencial());
+    const hospedados = await idsHospedados();
 
     const produtos = linhas.map((p) => {
       const saude = (p.product_health_checks ?? [])
@@ -79,14 +82,25 @@ export async function GET(req: NextRequest) {
         .sort((a, b) => (a.checked_at < b.checked_at ? 1 : -1))[0] ?? null;
 
       const capacidades = Array.isArray(p.capabilities_json) ? p.capabilities_json : [];
-      const temCredencial = comCredencial.has(p.id);
-      const contratoOk = p.contract_version >= 1;
-      const saudeOk = saude?.ok === true;
+      const hosted = hospedados.has(p.id);
+      /*
+       * Produto hospedado não tem conector: não há chave de API para guardar,
+       * contrato para publicar nem /health para sondar. O único pré-requisito
+       * real é a chave que assina a licença dos apps — sem ela o login cai.
+       */
+      const chaveLicenca = hosted ? licenseConfigured() : true;
+      const temCredencial = hosted ? chaveLicenca : comCredencial.has(p.id);
+      const contratoOk = hosted ? true : p.contract_version >= 1;
+      const saudeOk = hosted ? chaveLicenca : saude?.ok === true;
 
       const faltando: string[] = [];
-      if (!temCredencial) faltando.push('credencial no cofre');
-      if (!contratoOk) faltando.push('conector v1 publicado');
-      if (!saudeOk) faltando.push(saude ? 'última sondagem falhou' : 'nunca sondado');
+      if (hosted) {
+        if (!chaveLicenca) faltando.push('DESKTOP_LICENSE_PRIVATE_KEY no cofre');
+      } else {
+        if (!temCredencial) faltando.push('credencial no cofre');
+        if (!contratoOk) faltando.push('conector v1 publicado');
+        if (!saudeOk) faltando.push(saude ? 'última sondagem falhou' : 'nunca sondado');
+      }
 
       return {
         id: p.id,
@@ -94,6 +108,7 @@ export async function GET(req: NextRequest) {
         name: p.name,
         base_url: p.base_url,
         delivery_mode: p.delivery_mode,
+        hosted,
         contract_version: p.contract_version,
         is_active: p.is_active,
         expiry_semantics: p.expiry_semantics,

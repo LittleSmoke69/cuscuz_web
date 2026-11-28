@@ -3,6 +3,7 @@ import { autenticarCron } from '@/lib/auth/cron';
 import { supabaseService } from '@/lib/supabase/service';
 import { puxarEventosDoProduto, type ResultadoSync } from '@/lib/sync/pull-billing-events';
 import { fail, ok } from '@/lib/http';
+import { idsHospedados } from '@/lib/hosted/produtos';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -46,7 +47,9 @@ async function executar(req: NextRequest) {
 
   if (error) return fail(500, `Falha ao listar produtos: ${error.message}`);
 
-  const produtos = (data ?? []) as {
+  // Hospedado não tem conector: puxar eventos do base_url dele só geraria falha.
+  const hospedados = await idsHospedados();
+  const produtos = ((data ?? []) as { id: string }[]).filter((p) => !hospedados.has(p.id)) as {
     id: string;
     slug: string;
     base_url: string;

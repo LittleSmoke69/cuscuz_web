@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service';
 import { chamarProduto } from '@/lib/connector/client';
+import { entregarHospedado } from '@/lib/hosted/entrega';
 
 /**
  * Entrega o evento ao produto para ele criar a conta e liberar o plano.
@@ -15,6 +16,7 @@ import { chamarProduto } from '@/lib/connector/client';
  *   shadow     — calcula tudo e NÃO entrega: é o período de conferência
  *   replay_raw — reenvia o corpo bruto à rota de webhook que o produto já tem
  *   apply      — chama /v1/billing/apply com o evento normalizado
+ *   hosted     — produto sem backend: o Cuscuz cria/estende a conta aqui
  */
 
 export type ResultadoEntrega =
@@ -100,12 +102,26 @@ export async function entregarEvento(eventoId: string): Promise<ResultadoEntrega
 
   const { data: p } = await supabaseService
     .from('products')
-    .select('id, slug, base_url, delivery_mode, capabilities_json')
+    .select('id, slug, base_url, delivery_mode, capabilities_json, period_rule_json')
     .eq('id', evento.product_id)
     .maybeSingle();
 
-  const produto = p as ProdutoEntrega | null;
+  const produto = p as (ProdutoEntrega & { period_rule_json: Record<string, unknown> | null }) | null;
   if (!produto) return { entregue: false, motivo: 'produto não encontrado' };
+
+  /*
+   * Produto hospedado: o Cuscuz é o backend de contas dele (ver
+   * lib/hosted/entrega.ts e a migration 0029). Não há HTTP nem capacidade a
+   * conferir — a escrita é nas tabelas hosted_* daqui mesmo.
+   */
+  if (produto.delivery_mode === 'hosted') {
+    return entregarHospedado({
+      produto: { id: produto.id, slug: produto.slug, period_rule_json: produto.period_rule_json },
+      eventoId,
+      eventType: evento.event_type,
+      dados: evento.normalized_json.data,
+    });
+  }
 
   if (produto.delivery_mode === 'off') {
     return { entregue: false, motivo: 'entrega desligada para este produto' };

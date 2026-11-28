@@ -10,6 +10,7 @@ import {
 } from '@/lib/sync/pull-resources';
 import { puxarEventosDoProduto } from '@/lib/sync/pull-billing-events';
 import { fail, ok } from '@/lib/http';
+import { idsHospedados } from '@/lib/hosted/produtos';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -58,6 +59,8 @@ async function executar(req: NextRequest) {
     .order('sort_order');
 
   if (error) return fail(500, `Falha ao listar produtos: ${error.message}`);
+  // Hospedado não tem conector: sondar o base_url dele só geraria falha.
+  const hospedados = await idsHospedados();
 
   const relatorio: Record<string, unknown>[] = [];
   const { data: gws } = await supabaseService.from('gateways').select('id, slug');
@@ -65,7 +68,7 @@ async function executar(req: NextRequest) {
     ((gws ?? []) as { id: string; slug: string }[]).map((g) => [g.slug, g.id]),
   );
 
-  for (const bruto of (data ?? []) as ProdutoRow[]) {
+  for (const bruto of ((data ?? []) as ProdutoRow[]).filter((p) => !hospedados.has(p.id))) {
     const linha: Record<string, unknown> = { produto: bruto.slug };
 
     try {

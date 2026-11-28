@@ -5,6 +5,8 @@ import { supabaseService } from '@/lib/supabase/service';
 import { withAudit } from '@/lib/audit/with-audit';
 import { invalidar } from '@/lib/cache/memoria';
 import { fail, ok } from '@/lib/http';
+import { licenseConfigured } from '@/lib/hosted/license';
+import { idsHospedados } from '@/lib/hosted/produtos';
 
 export const runtime = 'nodejs';
 
@@ -25,7 +27,7 @@ export const runtime = 'nodejs';
  * um botão que quebra a integração em silêncio.
  */
 
-const MODOS = ['off', 'shadow', 'apply'] as const;
+const MODOS = ['off', 'shadow', 'apply', 'hosted'] as const;
 
 const COR = /^#[0-9a-fA-F]{6}$/;
 
@@ -71,7 +73,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
       .maybeSingle();
 
     if (!data) return fail(404, 'Produto não encontrado');
-    const produto = data as {
+    const bruto = data as {
       id: string;
       slug: string;
       name: string;
@@ -81,6 +83,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
       capabilities_json: string[] | null;
       architecture_json: Record<string, unknown> | null;
     };
+    const produto = { ...bruto, hosted: (await idsHospedados()).has(bruto.id) };
+
+    /*
+     * Hospedado e conector são excludentes (o banco também recusa, 0029):
+     * `hosted` num produto com backend criaria uma segunda conta que ele nunca
+     * veria; `apply` num hospedado não tem para onde entregar.
+     */
+    if (body.delivery_mode === 'hosted' && !produto.hosted) {
+      return fail(409, `${produto.name} tem backend próprio: use "Aplicando", não "Hospedado".`);
+    }
+    if (produto.hosted && body.delivery_mode === 'apply') {
+      return fail(409, `${produto.name} é hospedado no Cuscuz: use "Hospedado" para entregar as compras.`);
+    }
+    if (body.delivery_mode === 'hosted' && !licenseConfigured()) {
+      return fail(409, 'Cadastre DESKTOP_LICENSE_PRIVATE_KEY no cofre antes: sem ela o app não consegue fazer login.');
+    }
 
     /*
      * Recusa `apply` para quem não declarou como receber.

@@ -41,6 +41,8 @@ interface Produto {
   name: string;
   base_url: string;
   delivery_mode: string;
+  /** Produto sem backend: o Cuscuz guarda as contas (migration 0029). */
+  hosted: boolean;
   contract_version: number;
   is_active: boolean;
   brand_primary_color: string | null;
@@ -70,7 +72,7 @@ const CAPACIDADE: Record<string, { rotulo: string; grupo: 'leitura' | 'acao' }> 
   'account.set_active': { rotulo: 'Cortar acesso no reembolso', grupo: 'acao' },
 };
 
-type Modo = 'off' | 'shadow' | 'apply';
+type Modo = 'off' | 'shadow' | 'apply' | 'hosted';
 
 /*
  * `replay_raw` fica fora do seletor: a rota de entrega ainda não o implementa,
@@ -94,6 +96,26 @@ const MODOS: { valor: Modo; rotulo: string; explicacao: string }[] = [
     explicacao: 'Compra aprovada cria a conta e libera o plano no produto; reembolso corta o acesso. É o modo de produção.',
   },
 ];
+
+/*
+ * Produto hospedado (sem backend próprio, ex.: WaDefender): no lugar de
+ * "Aplicando no produto" entra "Hospedado", em que o próprio Cuscuz cria a
+ * conta e soma os dias. `apply` não faz sentido — não há para onde entregar.
+ */
+const MODOS_HOSPEDADO: { valor: Modo; rotulo: string; explicacao: string }[] = [
+  MODOS[0]!,
+  MODOS[1]!,
+  {
+    valor: 'hosted',
+    rotulo: 'Hospedado',
+    explicacao:
+      'O Cuscuz é o backend deste produto: compra aprovada cria a conta aqui (senha vai no e-mail de boas-vindas) e soma os dias; reembolso desativa e derruba as sessões do app.',
+  },
+];
+
+function modosDo(p: { hosted: boolean }) {
+  return p.hosted ? MODOS_HOSPEDADO : MODOS;
+}
 
 function Passo({
   n,
@@ -173,7 +195,7 @@ export default function ProdutosView() {
     // Ligar a entrega é o único passo desta tela que escreve em produção, em
     // nome de clientes reais. Merece uma pergunta.
     if (
-      modo === 'apply' &&
+      (modo === 'apply' || modo === 'hosted') &&
       !window.confirm(
         `Ligar a entrega no ${p.name}?\n\nA partir de agora, cada compra aprovada cria a conta e libera o plano no produto, e cada reembolso corta o acesso.${
           p.integracao.ativa ? '' : '\n\nAtenção: a integração deste produto ainda não está completa.'
@@ -185,13 +207,14 @@ export default function ProdutosView() {
     setErro(null);
     try {
       const res = await fetch(`/api/admin/products/${p.slug}`, {
-        method: 'PUT',
+        // PATCH: a rota [slug] só exporta PATCH — com PUT o seletor respondia 405.
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ delivery_mode: modo }),
       });
       const json = (await res.json()) as { ok: boolean; error?: string };
       if (!json.ok) throw new Error(json.error || 'Falha ao mudar a entrega');
-      setAviso(`Entrega do ${p.name}: ${MODOS.find((m) => m.valor === modo)?.rotulo.toLowerCase()}.`);
+      setAviso(`Entrega do ${p.name}: ${modosDo(p).find((m) => m.valor === modo)?.rotulo.toLowerCase()}.`);
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Falha ao mudar a entrega');
@@ -304,7 +327,7 @@ export default function ProdutosView() {
   }
 
   const ativos = produtos.filter((p) => p.integracao.ativa).length;
-  const aplicando = produtos.filter((p) => p.delivery_mode === 'apply').length;
+  const aplicando = produtos.filter((p) => p.delivery_mode === 'apply' || p.delivery_mode === 'hosted').length;
 
   return (
     <>
@@ -341,14 +364,14 @@ export default function ProdutosView() {
                   tom: produtos.length - ativos > 0 ? 'warn' : 'neutro',
                   detalhe: 'algum passo faltando',
                 },
-                { rotulo: 'Entregando compras', valor: aplicando, tom: aplicando > 0 ? 'ok' : 'neutro', detalhe: 'no modo Aplicando' },
+                { rotulo: 'Entregando compras', valor: aplicando, tom: aplicando > 0 ? 'ok' : 'neutro', detalhe: 'Aplicando ou Hospedado' },
               ]}
             />
 
             {produtos.map((p) => {
               const i = p.integracao;
               const passosFeitos = [i.tem_credencial, i.contrato_ok, i.saude_ok].filter(Boolean).length;
-              const modoAtual = MODOS.find((m) => m.valor === p.delivery_mode);
+              const modoAtual = modosDo(p).find((m) => m.valor === p.delivery_mode);
               const editavel = modoAtual != null;
               const leitura = p.capacidades.filter((c) => CAPACIDADE[c]?.grupo !== 'acao');
               const acoes = p.capacidades.filter((c) => CAPACIDADE[c]?.grupo === 'acao');
@@ -486,7 +509,7 @@ export default function ProdutosView() {
                           tamanho="sm"
                           valor={p.delivery_mode as Modo}
                           onChange={(m) => void trocarEntrega(p, m)}
-                          opcoes={MODOS.map((m) => ({ valor: m.valor, rotulo: m.rotulo }))}
+                          opcoes={modosDo(p).map((m) => ({ valor: m.valor, rotulo: m.rotulo }))}
                         />
                       ) : (
                         <Pill tom="neutro">Reenvio bruto</Pill>
